@@ -53,6 +53,23 @@
         "type": "github"
       }
     },
+    "hyprhands": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795918741,
+        "narHash": "sha256-6T+1ZvOrc7dK1ED8ajfCF8gmcylZvCMJH4qMTfMLivs=",
+        "owner": "MasonRhodesDev",
+        "repo": "hyprhands",
+        "rev": "d8467830beee2679c8d07f07679755141d215932",
+        "type": "github"
+      },
+      "original": {
+        "owner": "MasonRhodesDev",
+        "ref": "macos-hands",
+        "repo": "hyprhands",
+        "type": "github"
+      }
+    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -123,6 +140,7 @@
       "inputs": {
         "home-manager": "home-manager",
         "hypr-de": "hypr-de",
+        "hyprhands": "hyprhands",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs",
