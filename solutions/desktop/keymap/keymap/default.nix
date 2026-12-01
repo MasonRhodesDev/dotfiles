@@ -1,13 +1,15 @@
 {
   name = "Keymap";
-  description = "keymap.nix feeds AeroSpace binds, the Hammerspoon remapper and the cheatsheet, and a flake check compares it with Hyprland. darwin: Hammerspoon runs the Super binds on the left Cmd key, turns Linux-style Ctrl shortcuts into Cmd outside terminals, and runs the binds on the Apple keys of the function row (screenshot and recording on Mission Control, Raycast on Spotlight, keyboard backlight on Cmd with the brightness keys); a login agent makes Caps Lock a Shift key with hidutil.";
+  description = "keymap.nix feeds AeroSpace binds, the Hammerspoon remapper and the cheatsheet, and a flake check compares it with Hyprland. darwin: Hammerspoon runs the Super binds on the left Cmd key, turns Linux-style Ctrl shortcuts into Cmd outside terminals, and runs the binds on the Apple keys of the function row (screenshot and recording on Mission Control, Raycast on Spotlight, keyboard backlight on Cmd with the brightness keys) and the Mac binds other solutions add through the keymap/mac fragment, any of which can run a second command when its key is released; a login agent makes Caps Lock a Shift key with hidutil.";
   platforms = [ "linux" "darwin" ];
   requires = [ "window-manager" ];
+  fragments = [ "keymap/mac" ];
 
   darwin.home = { config, lib, osConfig, ... }:
     let
       generated = import ./generate.nix {
         inherit lib;
+        contributed = config.dotfiles.fragments."keymap/mac" or "";
         aerospace = "${osConfig.homebrew.prefix}/bin/aerospace";
         path = "${osConfig.homebrew.prefix}/bin:${config.home.profileDirectory}/bin:/usr/bin:/bin:/usr/sbin:/sbin";
       };
@@ -63,14 +65,26 @@
       else throw "check keymap-chords failed:\n${lib.concatMapStrings (p: "  - ${p}\n") problems}";
 
     keymap-remap =
-      let generated = import ./generate.nix { inherit lib; }; in
+      let
+        generated = import ./generate.nix {
+          inherit lib;
+          contributed = lib.concatMapStrings (fields: lib.concatStringsSep "\t" fields + "\n") [
+            [ "F5" "Test: Hold to talk" "talk start" "talk stop" ]
+            [ "CTRL + ALT + SHIFT + V" "Test: Toggle talk" "talk toggle" "" "CTRL + ALT + SHIFT + v" ]
+          ];
+        };
+      in
       pkgs.runCommand "keymap-remap"
         {
           nativeBuildInputs = [ pkgs.lua5_4 ];
           config = "return ${lib.generators.toLua { } generated.remap}";
           cases = "return ${lib.generators.toLua { } generated.cases}";
-          passAsFile = [ "config" "cases" ];
+          cheatsheet = generated.cheatsheet;
+          passAsFile = [ "config" "cases" "cheatsheet" ];
         } ''
+        for row in '| F5 | Hold to talk | macOS only |' '| Ctrl+Opt+Shift+V | Toggle talk | Ctrl+Opt+Shift+V |'; do
+          grep -qxF "$row" "$cheatsheetPath" || { echo "FAIL the cheatsheet has no row: $row"; grep -F talk "$cheatsheetPath"; exit 1; }
+        done
         mkdir run
         cp ${./remap.lua} run/remap.lua
         cp "$configPath" run/config.lua
