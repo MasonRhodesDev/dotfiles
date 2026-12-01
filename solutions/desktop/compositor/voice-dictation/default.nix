@@ -1,5 +1,6 @@
 let
   label = "com.voicedictation.daemon";
+  toggle = "CTRL + ALT + SHIFT + v";
   package = pkgs: pkgs.callPackage ../../../../pkgs/voice-dictation { };
 in
 {
@@ -10,7 +11,7 @@ in
 
   linux.home = { ... }: {
     dotfiles.fragments."hypr/local.lua" = ''
-      hl.bind("CTRL + ALT + SHIFT + v", hl.dsp.exec_cmd("voice-dictation toggle"), { desc = "System: Voice dictation" })
+      hl.bind("${toggle}", hl.dsp.exec_cmd("voice-dictation toggle"), { desc = "System: Voice dictation" })
     '';
     xdg.configFile."systemd/user/voice-dictation.service.d/50-login-storm.conf".source = ./50-login-storm.conf;
     xdg.configFile."systemd/user/voice-dictation.service.d/50-log-level.conf".source = ./50-log-level.conf;
@@ -42,7 +43,7 @@ in
 
       dotfiles.fragments."keymap/mac" = lib.mkIf (lib.elem "keymap" machine.enabled) (lib.concatMapStrings (fields: lib.concatStringsSep "\t" fields + "\n") [
         [ "F5" "System: Voice dictation, held to talk and released to type" "${bin} start" "${bin} confirm" ]
-        [ "CTRL + ALT + SHIFT + V" "System: Voice dictation" "${bin} toggle" ]
+        [ "CTRL + ALT + SHIFT + V" "System: Voice dictation" "${bin} toggle" "" toggle ]
       ]);
     };
 
