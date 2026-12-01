@@ -124,9 +124,22 @@ for _, case in ipairs(cases.fn) do
   local engine = remap.new(config)
   expect(case.name .. ": pressed", engine, on(), "run", case.arg)
   expect(case.name .. ": its repeat does nothing", engine, on({ repeated = true }), "swallow")
-  expect(case.name .. ": its key-up is swallowed", engine, on({ down = false }), "swallow")
+  if case.release then
+    expect(case.name .. ": its key-up runs the release command", engine, on({ down = false }), "run", case.release)
+  else
+    expect(case.name .. ": its key-up is swallowed", engine, on({ down = false }), "swallow")
+  end
   expect(case.name .. ": the next key-up passes", engine, on({ down = false }), "pass")
   expect(case.name .. ": pressed again, it acts again", engine, on(), "run", case.arg)
+  expect(case.name .. ": pressed again after a lost key-up, it acts again", engine, on(), "run", case.arg)
+  if case.release then
+    engine = remap.new(config)
+    expect(case.name .. ": held", engine, on(), "run", case.arg)
+    expect(case.name .. ": its repeats do nothing", engine, on({ repeated = true }), "swallow")
+    expect(case.name .. ": its repeats do nothing, however long", engine, on({ repeated = true }), "swallow")
+    expect(case.name .. ": the modifiers let go before the key, it still releases", engine,
+      apple(case.key, {}, { down = false }), "run", case.release)
+  end
   engine = remap.new(config)
   expect(case.name .. ": key held, then the modifiers: the repeat does nothing", engine, on({ repeated = true }), "swallow")
   expect(case.name .. ": in a terminal too", remap.new(config), on({ app = "net.kovidgoyal.kitty" }), "run", case.arg)
@@ -145,7 +158,19 @@ for _, case in ipairs(cases.fn) do
   end
 end
 
-for _, key in ipairs({ "F1", "F2", "F5", "F6" }) do
+local function boundAlone(key)
+  for _, case in ipairs(cases.fn) do
+    if case.key == key and not (case.cmd or case.shift or case.ctrl or case.alt) then return true end
+  end
+  return false
+end
+local leftToMac = {}
+for key in pairs(arrives) do
+  if not boundAlone(key) then leftToMac[#leftToMac + 1] = key end
+end
+table.sort(leftToMac)
+assert(#leftToMac > 0, "some Apple key is left to the Mac")
+for _, key in ipairs(leftToMac) do
   local engine = remap.new(config)
   expect(key .. " alone stays the Mac's key", engine, apple(key, {}), "pass")
   expect(key .. ": its repeat too", engine, apple(key, {}, { repeated = true }), "pass")

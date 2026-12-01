@@ -63,7 +63,12 @@
       else throw "check keymap-chords failed:\n${lib.concatMapStrings (p: "  - ${p}\n") problems}";
 
     keymap-remap =
-      let generated = import ./generate.nix { inherit lib; }; in
+      let
+        generated = import ./generate.nix {
+          inherit lib;
+          contributed = lib.concatStringsSep "\t" [ "F5" "Test: Hold to talk" "talk start" "talk stop" ] + "\n";
+        };
+      in
       pkgs.runCommand "keymap-remap"
         {
           nativeBuildInputs = [ pkgs.lua5_4 ];

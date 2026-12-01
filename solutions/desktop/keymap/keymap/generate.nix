@@ -1,6 +1,17 @@
-{ lib, aerospace ? "/opt/homebrew/bin/aerospace", path ? "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" }:
+{ lib, contributed ? "", aerospace ? "/opt/homebrew/bin/aerospace", path ? "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" }:
 let
-  keymap = import ./keymap.nix;
+  contributedBind = line:
+    let fields = lib.splitString "\t" line; in
+    if lib.length fields < 3 || lib.length fields > 4 then
+      throw "keymap/mac: each line is chord, description, command and an optional command for the key's release, separated by tabs, not: ${line}"
+    else {
+      desc = builtins.unsafeDiscardStringContext (lib.elemAt fields 1);
+      mac = { chord = builtins.unsafeDiscardStringContext (lib.elemAt fields 0); run = lib.elemAt fields 2; }
+        // lib.optionalAttrs (lib.length fields == 4) { release = lib.elemAt fields 3; };
+    };
+  added = map contributedBind (lib.filter (line: line != "") (lib.splitString "\n" contributed));
+  takenByAdded = b: b ? mac && b.mac ? does && lib.elem b.mac.chord (map (a: a.mac.chord) added);
+  keymap = lib.filter (b: !takenByAdded b) (import ./keymap.nix) ++ added;
 
   parse = chord:
     let parts = lib.splitString " + " chord; in
@@ -31,6 +42,7 @@ let
   fnRule = b:
     let p = parse b.mac.chord; in
     { key = appleKeys.${p.key}.name or (remapKey p.key); mods = lib.sort lib.lessThan (map lib.toLower p.mods); };
+  onRelease = b: lib.optionalAttrs (b.mac ? release) { release = [ "/bin/bash" "-c" b.mac.release ]; };
   taken = lib.filter viaSuper wm;
 
   terminals = [
@@ -53,7 +65,7 @@ let
     super = map
       (b: let p = parse b.hypr; in { key = remapKey p.key; mods = remapMods p.mods; desc = "${b.desc} (${b.hypr})"; } // actionOf b)
       taken;
-    fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; run = [ "/bin/bash" "-c" b.mac.run ]; }) onAppleKey;
+    fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; run = [ "/bin/bash" "-c" b.mac.run ]; } // onRelease b) onAppleKey;
     appleKeys = {
       keyCodes = lib.listToAttrs (map (k: lib.nameValuePair (toString k.keyCode) k.name) (lib.filter (k: k ? keyCode) (lib.attrValues appleKeys)));
       systemKeys = lib.listToAttrs (map (k: lib.nameValuePair k.systemKey k.name) (lib.filter (k: k ? systemKey) (lib.attrValues appleKeys)));
@@ -179,7 +191,7 @@ let
 
   fnCase = b:
     let rule = fnRule b; in
-    { name = b.mac.chord; key = (parse b.mac.chord).key; cmd = lib.elem "cmd" rule.mods; shift = lib.elem "shift" rule.mods; ctrl = lib.elem "ctrl" rule.mods; alt = lib.elem "alt" rule.mods; arg = [ "/bin/bash" "-c" b.mac.run ]; };
+    { name = b.mac.chord; key = (parse b.mac.chord).key; cmd = lib.elem "cmd" rule.mods; shift = lib.elem "shift" rule.mods; ctrl = lib.elem "ctrl" rule.mods; alt = lib.elem "alt" rule.mods; arg = [ "/bin/bash" "-c" b.mac.run ]; } // onRelease b;
 
   cases.fn = map fnCase onAppleKey;
   cases.userKeyMapping = userKeyMapping;
