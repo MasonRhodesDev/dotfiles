@@ -1,13 +1,15 @@
 {
   name = "Keymap";
-  description = "keymap.nix feeds AeroSpace binds, the Hammerspoon remapper and the cheatsheet, and a flake check compares it with Hyprland. darwin: Hammerspoon runs the Super binds on the left Cmd key, turns Linux-style Ctrl shortcuts into Cmd outside terminals, and runs the binds on the Apple keys of the function row (screenshot and recording on Mission Control, Raycast on Spotlight, keyboard backlight on Cmd with the brightness keys); a login agent makes Caps Lock a Shift key with hidutil.";
+  description = "keymap.nix feeds AeroSpace binds, the Hammerspoon remapper and the cheatsheet, and a flake check compares it with Hyprland. darwin: Hammerspoon runs the Super binds on the left Cmd key, turns Linux-style Ctrl shortcuts into Cmd outside terminals, and runs the binds on the Apple keys of the function row (screenshot and recording on Mission Control, Raycast on Spotlight, keyboard backlight on Cmd with the brightness keys) and the Mac binds other solutions add through the keymap/mac fragment, any of which can run a second command when its key is released; a login agent makes Caps Lock a Shift key with hidutil.";
   platforms = [ "linux" "darwin" ];
   requires = [ "window-manager" ];
+  fragments = [ "keymap/mac" ];
 
   darwin.home = { config, lib, osConfig, ... }:
     let
       generated = import ./generate.nix {
         inherit lib;
+        contributed = config.dotfiles.fragments."keymap/mac" or "";
         aerospace = "${osConfig.homebrew.prefix}/bin/aerospace";
         path = "${osConfig.homebrew.prefix}/bin:${config.home.profileDirectory}/bin:/usr/bin:/bin:/usr/sbin:/sbin";
       };
