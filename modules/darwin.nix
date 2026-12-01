@@ -5,12 +5,14 @@ let
     accessibility = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
     input-monitoring = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
     full-disk = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+    screen-recording = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
   };
   paneTitles = {
     extensions = "General > Login Items & Extensions";
     accessibility = "Privacy & Security > Accessibility";
     input-monitoring = "Privacy & Security > Input Monitoring";
     full-disk = "Privacy & Security > Full Disk Access";
+    screen-recording = "Privacy & Security > Screen & System Audio Recording";
   };
   permissionsTool = pkgs: pkgs.writeShellScriptBin "dotfiles-permissions" ''
     open_panes=0

@@ -23,6 +23,11 @@
       url = "github:MasonRhodesDev/hypr-DE";
       flake = false;
     };
+
+    hyprhands = {
+      url = "github:MasonRhodesDev/hyprhands/macos-hands";
+      flake = false;
+    };
   };
 
   outputs = inputs:

@@ -1,4 +1,7 @@
 require("hs.ipc")
+local handsFound, hands = pcall(require, "machands")
+Machands = handsFound and hands or nil
+if not handsFound and not tostring(hands):find("not found") then print("machands did not load: " .. tostring(hands)) end
 local config = hs.json.read(hs.configdir .. "/keymap.json")
 local engine = dofile(hs.configdir .. "/remap.lua").new(config)
 
@@ -19,6 +22,7 @@ end
 
 
 Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined }, function(event)
+  if Machands and Machands.ours(event) then return false end
   local raw
   if event:getType() == types.systemDefined then
     local system = event:systemKey()
