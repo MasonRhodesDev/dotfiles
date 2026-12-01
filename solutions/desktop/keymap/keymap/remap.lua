@@ -44,7 +44,7 @@ function M.new(config)
       held[event.key] = nil
       if was == nil then return "pass" end
       if was.flags then return "rewrite", was.flags end
-      if was.release then return "run", was.release end
+      if was.release then return "run", was.release, event.key end
       return "swallow"
     end
     if was ~= nil and not event.repeated then held[event.key], was = nil, nil end
@@ -57,7 +57,7 @@ function M.new(config)
     if apple then
       if event.repeated then return "swallow" end
       held[event.key] = { release = apple.release }
-      return "run", apple.run
+      return "run", apple.run, apple.release and event.key
     end
 
     if event.leftCmd and not event.rightCmd then
@@ -79,6 +79,21 @@ function M.new(config)
     return "pass"
   end
   return engine
+end
+
+function M.runner(start)
+  local lanes = {}
+  local function advance(lane)
+    local argv = table.remove(lanes[lane], 1)
+    if not argv then lanes[lane] = nil return end
+    start(argv, function() advance(lane) end)
+  end
+  return function(lane, argv)
+    if lane == nil then return start(argv, function() end) end
+    if lanes[lane] then table.insert(lanes[lane], argv) return end
+    lanes[lane] = { argv }
+    advance(lane)
+  end
 end
 
 return M

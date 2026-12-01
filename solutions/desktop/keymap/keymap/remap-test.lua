@@ -158,6 +158,48 @@ for _, case in ipairs(cases.fn) do
   end
 end
 
+local function started(name, launched, want)
+  local got = {}
+  for i, process in ipairs(launched) do got[i] = process.argv end
+  if not same(got, want) then
+    failed = failed + 1
+    print(string.format("FAIL %s: started %s, want %s", name, show(got), show(want)))
+  end
+end
+
+for _, case in ipairs(cases.fn) do
+  if case.release then
+    local launched = {}
+    local run = remap.runner(function(argv, done) launched[#launched + 1] = { argv = argv, done = done } end)
+    local engine = remap.new(config)
+    local function act(event)
+      local what, argv, lane = engine:decide(event)
+      if what == "run" then run(lane, argv) end
+    end
+    local function on(over) return apple(case.key, case, over) end
+    local super = cases.super[1]
+
+    act(on())
+    act(on({ down = false }))
+    started(case.name .. ": tapped, its release waits for the press command to exit", launched, { case.arg })
+    act(on())
+    started(case.name .. ": pressed again, it waits behind the queued release", launched, { case.arg })
+    act(press({ key = super.key, ctrl = super.ctrl, alt = super.alt, shift = super.shift, leftCmd = true }))
+    started(case.name .. ": another key does not wait for it", launched, { case.arg, super.arg })
+    launched[1].done()
+    started(case.name .. ": the press command exited, the release starts", launched, { case.arg, super.arg, case.release })
+    launched[3].done()
+    started(case.name .. ": the release exited, the next press starts", launched, { case.arg, super.arg, case.release, case.arg })
+    act(on({ down = false }))
+    started(case.name .. ": released while that press runs, it waits again", launched, { case.arg, super.arg, case.release, case.arg })
+    launched[4].done()
+    started(case.name .. ": and then runs", launched, { case.arg, super.arg, case.release, case.arg, case.release })
+    launched[5].done()
+    act(on())
+    started(case.name .. ": with nothing queued, a press starts at once", launched, { case.arg, super.arg, case.release, case.arg, case.release, case.arg })
+  end
+end
+
 local function boundAlone(key)
   for _, case in ipairs(cases.fn) do
     if case.key == key and not (case.cmd or case.shift or case.ctrl or case.alt) then return true end
