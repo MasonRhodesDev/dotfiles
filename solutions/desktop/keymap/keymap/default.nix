@@ -68,7 +68,10 @@
       let
         generated = import ./generate.nix {
           inherit lib;
-          contributed = lib.concatStringsSep "\t" [ "F5" "Test: Hold to talk" "talk start" "talk stop" ] + "\n";
+          contributed = lib.concatMapStrings (fields: lib.concatStringsSep "\t" fields + "\n") [
+            [ "F5" "Test: Hold to talk" "talk start" "talk stop" ]
+            [ "CTRL + ALT + SHIFT + V" "Test: Toggle talk" "talk toggle" "" "CTRL + ALT + SHIFT + v" ]
+          ];
         };
       in
       pkgs.runCommand "keymap-remap"
@@ -76,8 +79,12 @@
           nativeBuildInputs = [ pkgs.lua5_4 ];
           config = "return ${lib.generators.toLua { } generated.remap}";
           cases = "return ${lib.generators.toLua { } generated.cases}";
-          passAsFile = [ "config" "cases" ];
+          cheatsheet = generated.cheatsheet;
+          passAsFile = [ "config" "cases" "cheatsheet" ];
         } ''
+        for row in '| F5 | Hold to talk | macOS only |' '| Ctrl+Opt+Shift+V | Toggle talk | Ctrl+Opt+Shift+V |'; do
+          grep -qxF "$row" "$cheatsheetPath" || { echo "FAIL the cheatsheet has no row: $row"; grep -F talk "$cheatsheetPath"; exit 1; }
+        done
         mkdir run
         cp ${./remap.lua} run/remap.lua
         cp "$configPath" run/config.lua

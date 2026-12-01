@@ -1,14 +1,17 @@
 { lib, contributed ? "", aerospace ? "/opt/homebrew/bin/aerospace", path ? "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" }:
 let
   contributedBind = line:
-    let fields = lib.splitString "\t" line; in
-    if lib.length fields < 3 || lib.length fields > 4 then
-      throw "keymap/mac: each line is chord, description, command and an optional command for the key's release, separated by tabs, not: ${line}"
+    let
+      fields = lib.splitString "\t" line;
+      field = n: if lib.length fields > n then lib.elemAt fields n else "";
+    in
+    if lib.length fields < 3 || lib.length fields > 5 then
+      throw "keymap/mac: each line is chord, description, command, an optional command for the key's release and the bind's chord on Linux if it has one, separated by tabs, not: ${line}"
     else {
-      desc = builtins.unsafeDiscardStringContext (lib.elemAt fields 1);
-      mac = { chord = builtins.unsafeDiscardStringContext (lib.elemAt fields 0); run = lib.elemAt fields 2; }
-        // lib.optionalAttrs (lib.length fields == 4) { release = lib.elemAt fields 3; };
-    };
+      desc = builtins.unsafeDiscardStringContext (field 1);
+      mac = { chord = builtins.unsafeDiscardStringContext (field 0); run = field 2; }
+        // lib.optionalAttrs (field 3 != "") { release = field 3; };
+    } // lib.optionalAttrs (field 4 != "") { linux = builtins.unsafeDiscardStringContext (field 4); };
   added = map contributedBind (lib.filter (line: line != "") (lib.splitString "\n" contributed));
   takenByAdded = b: b ? mac && b.mac ? does && lib.elem b.mac.chord (map (a: a.mac.chord) added);
   keymap = lib.filter (b: !takenByAdded b) (import ./keymap.nix) ++ added;
@@ -145,10 +148,10 @@ let
   action = b: lib.concatStringsSep ": " (lib.tail (lib.splitString ": " b.desc));
   onMac = b:
     if b ? unsupported then "not on macOS: ${b.unsupported}"
-    else if b ? mac && !(b ? hypr) then (if b.mac ? does then "left to macOS: ${b.mac.does}" else "macOS only")
+    else if b ? mac && !(b ? hypr || b ? linux) then (if b.mac ? does then "left to macOS: ${b.mac.does}" else "macOS only")
     else if b ? mac then pretty b.mac.chord + lib.optionalString (appleKeys ? ${(parse b.mac.chord).key}) ", the ${appleKeys.${(parse b.mac.chord).key}.label} key"
     else "";
-  row = b: "| ${pretty (b.hypr or b.mac.chord)} | ${action b} | ${onMac b} |";
+  row = b: "| ${pretty (b.hypr or b.linux or b.mac.chord)} | ${action b} | ${onMac b} |";
 
   cheatsheet = "# Keys\n\n" + ''
     Super is the left Cmd key. Right Cmd stays a plain Cmd. Caps Lock is a second Shift key. Ctrl+letter does what Cmd+letter does on a stock Mac, except in kitty, Terminal, WezTerm and Ghostty.
