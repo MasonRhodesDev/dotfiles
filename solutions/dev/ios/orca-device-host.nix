@@ -1,0 +1,12 @@
+{
+  name = "Orca device host";
+  description = "Lets an Orca server started on this Mac over SSH open its iOS Simulators. That server ships without serve-sim and looks for it on a PATH that has ~/.local/bin, so this runs the copy inside the installed Orca app. Orca itself is installed by hand.";
+  platforms = [ "darwin" ];
+  requires = [ "xcode" ];
+
+  darwin.home = { pkgs, ... }: {
+    home.file.".local/bin/serve-sim".source = pkgs.writeShellScript "serve-sim" ''
+      exec ${pkgs.nodejs}/bin/node /Applications/Orca.app/Contents/Resources/node_modules/serve-sim/dist/serve-sim.js "$@"
+    '';
+  };
+}
