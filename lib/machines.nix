@@ -1,7 +1,7 @@
 { lib, inputs, catalog, resolve, partsOf, platformOf, systems }:
 let
   required = [ "system" "traits" "user" ];
-  optional = [ "include" "exclude" "private" "extraModules" ];
+  optional = [ "include" "exclude" "private" "extraModules" "nixos" ];
   stated = facts: lib.concatStringsSep ", " (lib.mapAttrsToList (trait: value: "${trait} = ${builtins.toJSON value}") facts);
 
   problems = raw:
@@ -79,6 +79,21 @@ let
       };
       configuration = compose (data // { inherit identity; })
         (map (id: catalog.solutions.${id}) checked.enabled ++ extras);
+      nixos = entry.nixos or null;
+      nixosConfiguration =
+        if nixos == null || platform != "linux" then null
+        else inputs.nixpkgs.lib.nixosSystem {
+          inherit system;
+          specialArgs = {
+            inherit inputs identity;
+            machine = data;
+          };
+          modules = [ ../modules/nixos ] ++ (nixos.modules or [ ]) ++ [
+            ({ ... }: {
+              dotfiles.nixos.hostName = lib.mkDefault name;
+            })
+          ];
+        };
       home =
         if platform == "darwin" then configuration.config.home-manager.users.${entry.user.name}
         else configuration.config;
@@ -86,7 +101,7 @@ let
         ++ lib.optionals (platform == "darwin") configuration.config.dotfiles.report.starts;
     in
     data // {
-      inherit resolution configuration starts;
+      inherit resolution configuration starts nixosConfiguration;
       extraModules = lib.length extras;
       build = if platform == "darwin" then configuration.system else configuration.activationPackage;
       inherit (home.dotfiles) secretsAudit;

@@ -9,7 +9,7 @@ One Nix flake configures a set of machines, with home-manager on Linux distros (
 | `traits.nix` | The traits a machine states, each with a fixed set of values: `headless`, `form`, `profile`, `secrets`, `uses`, `hardware`. |
 | `solutions/` | The solutions, in groups. A group is a directory with a `_group.nix`, and the top level holds groups only. |
 | `lib/` | Resolves a machine's traits to the solutions it gets, and composes them into one home-manager or nix-darwin configuration. |
-| `modules/` | Shared modules the solutions build on, for files an app also writes, root steps, credentials, services and reports. |
+| `modules/` | Shared modules the solutions build on, for files an app also writes, root steps, credentials, services and reports. `modules/nixos/` is the base of a NixOS system configuration. |
 | `checks/` | The flake checks. `nix flake check` runs them. |
 | `private-stub/` | An example private repository. It is the default of the `private` input. |
 | `dot` | The command that builds and switches a machine. |
@@ -53,6 +53,19 @@ A machine entry is named for the machine's short hostname (its LocalHostName on 
 
 `system` is `x86_64-linux`, `aarch64-linux` or `aarch64-darwin`. `private` holds values that belong to this machine alone, such as monitor names, which some solutions read. `exclude` drops solutions or whole groups by id, and `include` names solutions the machine must get, so evaluation fails when its traits rule one out. The machines in `private-stub/machines/` use every trait value between them, and a check keeps it so.
 
+A Linux machine entry can also opt into a NixOS system configuration:
+
+```nix
+{
+  system = "x86_64-linux";
+  traits = { ... };
+  user = { name = "alex"; home = "/home/alex"; };
+  nixos.modules = [ ../nixos/<host>-hardware.nix ../nixos/<host>-config.nix ];
+}
+```
+
+With `nixos.modules` set, the flake exposes `nixosConfigurations.<name>` built from the generic modules in `modules/nixos/` plus the host-specific modules the entry names. The host modules set `dotfiles.nixos` options (`stateVersion`, `timeZone`, `ownerAuthorizedKeys`, `tailscale.enable`, `ciUser`, and so on) and the hardware configuration. The home-manager output stays available on the same machine, so the owner's user environment is managed by `dot switch` as before and is fully isolated from the system switch.
+
 To start your own, copy `private-stub` into a new repository named like this one with `-private` on the end, next to it on the same host, and edit it.
 
 ## Setting up a machine
@@ -63,6 +76,28 @@ sh ~/.local/share/dotfiles-flake/bootstrap
 ```
 
 The bootstrap installs Nix if it is missing, signs in to GitHub with an SSH key so the private repository can be fetched, and runs `dot switch`. Run from elsewhere, `sh bootstrap <repo url>` clones the repository to `$DOTFILES_DIR` (default `~/.local/share/dotfiles-flake`) first.
+
+## NixOS
+
+A NixOS machine declares its system through `nixos.modules` in the entry. The flake emits `nixosConfigurations.<name>`, which `nixos-rebuild` builds and switches:
+
+```sh
+sudo nixos-rebuild switch --flake <flake>#<name>
+```
+
+On a machine whose owner has no sudo (the design of the dev box, where mason is not in `wheel`), the switch runs as root over SSH from another trusted machine:
+
+```sh
+ssh root@<host> "nixos-rebuild switch --flake <flake>#<name>"
+```
+
+or, from the owner's desktop:
+
+```sh
+nixos-rebuild switch --flake <flake>#<name> --target-host root@<host> --use-remote-sudo
+```
+
+The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups, 700 homes and (where enabled) their own rootless Docker daemon.
 
 ## dot
 
