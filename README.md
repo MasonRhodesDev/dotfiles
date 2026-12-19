@@ -85,7 +85,7 @@ A NixOS machine declares its system through `nixos.modules` in the entry. The fl
 sudo nixos-rebuild switch --flake <flake>#<name>
 ```
 
-On a machine whose owner has no sudo (the design of the dev box, where mason is not in `wheel`), the switch runs as root over SSH from another trusted machine:
+On a machine where the owner is not in `wheel`, the switch runs as root over SSH from another trusted machine:
 
 ```sh
 ssh root@<host> "nixos-rebuild switch --flake <flake>#<name>"
@@ -94,10 +94,10 @@ ssh root@<host> "nixos-rebuild switch --flake <flake>#<name>"
 or, from the owner's desktop:
 
 ```sh
-nixos-rebuild switch --flake <flake>#<name> --target-host root@<host> --use-remote-sudo
+nixos-rebuild switch --flake <flake>#<name> --target-host root@<host>
 ```
 
-The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups, 700 homes and (where enabled) their own rootless Docker daemon.
+The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups and 700 homes. Where rootless Docker is enabled, only the CI user runs a daemon.
 
 ## dot
 

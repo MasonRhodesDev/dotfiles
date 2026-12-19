@@ -10,7 +10,10 @@ let
     ++ lib.optional (raw ? system && !lib.elem raw.system systems)
       "system '${raw.system}' is not one of ${toString systems}"
     ++ lib.optionals (raw ? traits) (catalog.traits.problems raw.traits)
-    ++ lib.optional (raw ? user && !(raw.user ? name && raw.user ? home)) "user needs name and home";
+    ++ lib.optional (raw ? user && !(raw.user ? name && raw.user ? home)) "user needs name and home"
+    ++ lib.optional (raw ? nixos && !(lib.isAttrs raw.nixos && lib.attrNames raw.nixos == [ "modules" ] && lib.isList raw.nixos.modules))
+      "nixos needs modules, a list, and nothing else"
+    ++ lib.optional (raw ? nixos && raw ? system && platformOf raw.system == "darwin") "nixos is for a linux system only";
 
   extra = file: index: raw: {
     id = "extra-${toString index}";
@@ -88,7 +91,7 @@ let
             inherit inputs identity;
             machine = data;
           };
-          modules = [ ../modules/nixos ] ++ (nixos.modules or [ ]) ++ [
+          modules = [ ../modules/nixos ] ++ nixos.modules ++ [
             ({ ... }: {
               dotfiles.nixos.hostName = lib.mkDefault name;
             })

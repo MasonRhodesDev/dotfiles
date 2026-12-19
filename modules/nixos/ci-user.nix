@@ -28,7 +28,7 @@ in
     rootlessDocker = mkOption {
       type = types.bool;
       default = true;
-      description = "Install Docker in rootless mode under the CI user. The owner gets no docker group.";
+      description = "Install Docker in rootless mode, with the daemon and DOCKER_HOST set up for the CI user only. The owner gets no docker group.";
     };
     dockerPackage = mkOption {
       type = types.package;
@@ -43,7 +43,7 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable (lib.mkMerge [{
     users.groups.${cfg.name} = { };
     users.users.${cfg.name} = {
       isNormalUser = true;
@@ -55,11 +55,19 @@ in
       extraGroups = [ ];
       openssh.authorizedKeys.keys = cfg.authorizedKeys;
     };
+  }
+    (lib.mkIf cfg.rootlessDocker {
+      virtualisation.docker.rootless = {
+        enable = true;
+        package = cfg.dockerPackage;
+      };
 
-    virtualisation.docker.rootless = lib.mkIf cfg.rootlessDocker {
-      enable = true;
-      setSocketVariable = true;
-      package = cfg.dockerPackage;
-    };
-  };
+      systemd.user.services.docker.unitConfig.ConditionUser = lib.mkForce cfg.name;
+
+      environment.extraInit = ''
+        if [ -z "$DOCKER_HOST" -a -n "$XDG_RUNTIME_DIR" -a "$(${pkgs.coreutils}/bin/id -un)" = ${lib.escapeShellArg cfg.name} ]; then
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+        fi
+      '';
+    })]);
 }

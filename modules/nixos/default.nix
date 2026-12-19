@@ -1,4 +1,4 @@
-{ config, lib, pkgs, machine, ... }:
+{ config, lib, ... }:
 let
   inherit (lib) mkOption types;
   cfg = config.dotfiles.nixos;
@@ -24,7 +24,7 @@ in
     ownerAuthorizedKeys = mkOption {
       type = types.listOf types.str;
       default = [ ];
-      description = "SSH public keys the owner connects with. Set on the main user and root. Root is reachable with these keys only, so losing them cuts administrative access.";
+      description = "SSH public keys the owner connects with. Set on the main user and root. Root is reachable with these keys only, so losing them cuts administrative access. Their private halves must never be on this machine, agent forwarding included, or the owner can log in as root.";
     };
     allowUnfree = mkOption {
       type = types.bool;
@@ -57,7 +57,6 @@ in
     system.stateVersion = cfg.stateVersion;
 
     nix.settings.experimental-features = [ "nix-command" "flakes" ];
-    nix.settings.trusted-users = [ "root" ];
 
     nixpkgs.config.allowUnfree = cfg.allowUnfree;
 
