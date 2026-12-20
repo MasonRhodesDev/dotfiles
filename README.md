@@ -110,7 +110,7 @@ dotfiles.nixos.ciUser.githubRunners.runners.<runner> = {
 };
 ```
 
-The image is built locally from `modules/nixos/github-runners/gha-runner.Dockerfile`, or the `dockerfile` option. All runners share one cap set by `memoryMiB` and `cpus` (6 GiB with no swap, and 4 CPUs, by default), and each container gets the same cap, so one large job can use all of it.
+The image is built locally from `modules/nixos/github-runners/gha-runner.Dockerfile`, or the `dockerfile` option. All runners share one cap set by `memoryMiB` and `cpus` (6 GiB with no swap, and 4 CPUs, by default), and each container gets the same cap, lowered to the machine's CPU count if that is smaller, so one large job can use all of it.
 
 No GitHub token is stored on the machine. A runner registers once, from a one-time registration token that root writes to a tmpfs directory only the CI user can read. The runner consumes the token, deletes it, and keeps only GitHub's runner credentials in the CI user's `~/.local/state/github-runners/<runner>`. From a machine signed in to `gh` as an admin of the target:
 

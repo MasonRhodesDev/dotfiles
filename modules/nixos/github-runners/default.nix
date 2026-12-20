@@ -63,7 +63,7 @@ in
     cpus = mkOption {
       type = types.ints.positive;
       default = 4;
-      description = "CPUs that one runner container and all of them together may use.";
+      description = "CPUs that one runner container and all of them together may use. A container gets at most the CPUs the machine has.";
     };
     pids = mkOption {
       type = types.ints.positive;
@@ -74,8 +74,8 @@ in
 
   config = lib.mkIf (cfg.runners != { }) {
     assertions = [{
-      assertion = ci.enable && ci.rootlessDocker;
-      message = "dotfiles.nixos.ciUser.githubRunners needs dotfiles.nixos.ciUser.enable and ciUser.rootlessDocker, because the runners run only in the CI user's rootless Docker.";
+      assertion = ci.enable && ci.rootlessDocker && ci.linger;
+      message = "dotfiles.nixos.ciUser.githubRunners needs dotfiles.nixos.ciUser.enable, ciUser.rootlessDocker and ciUser.linger, because the runners run only in the CI user's rootless Docker, which linger starts at boot.";
     }];
 
     systemd.tmpfiles.rules = [ "d ${cfg.registrationDir} 0700 ${ci.name} ${ci.name} -" ];
