@@ -9,6 +9,7 @@ in
     ./tailscale.nix
     ./rootless-docker.nix
     ./ci-user.nix
+    ./github-runners
     ./owner-user.nix
   ];
 

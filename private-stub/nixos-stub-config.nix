@@ -8,6 +8,10 @@
     ciUser = {
       enable = true;
       name = "ci";
+      githubRunners.runners.example-org = {
+        url = "https://github.com/example-org";
+        labels = [ "ci-fallback" "ci-large" ];
+      };
     };
   };
 }

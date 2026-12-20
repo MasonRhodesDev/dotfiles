@@ -54,7 +54,7 @@ let
     terms);
 
   clean = {
-    "the placeholder homes" = { line = "/home/${z}USER/x /home/${z}alex/.config /Users/${z}fixture /home/${z}linuxbrew/.linuxbrew"; };
+    "the placeholder homes" = { line = "/home/${z}USER/x /home/${z}alex/.config /Users/${z}fixture /home/${z}linuxbrew/.linuxbrew /home/${z}runner/run.sh"; };
     "a placeholder home that ends a sentence" = { line = "The stub user lives in /home/${z}alex."; };
     "this flake's own modules/home directory" = { line = "see modules/home/${z}guard.nix"; };
     "a home directory with no name" = { line = "/home/${z}$USER and /home/${z}<name>"; };

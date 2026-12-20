@@ -38,7 +38,7 @@ records | owner=$owner terms=$terms awk '
   BEGIN {
     owner = ENVIRON["owner"]
     while ((getline term < ENVIRON["terms"]) > 0) if (term != "") terms[tolower(term)] = 1
-    placeholder["user"]; placeholder["linuxbrew"]; placeholder["alex"]; placeholder["fixture"]
+    placeholder["user"]; placeholder["linuxbrew"]; placeholder["alex"]; placeholder["fixture"]; placeholder["runner"]
   }
 
   function report(rule) { printf "%s:%s: %s: %s\n", rel, where, rule, text; found = 1 }
