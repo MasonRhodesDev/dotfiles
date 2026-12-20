@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, ... }:
 let
   inherit (lib) mkOption types;
   cfg = config.dotfiles.nixos.ciUser;
@@ -28,13 +28,7 @@ in
     rootlessDocker = mkOption {
       type = types.bool;
       default = true;
-      description = "Install Docker in rootless mode, with the daemon and DOCKER_HOST set up for the CI user only. The owner gets no docker group.";
-    };
-    dockerPackage = mkOption {
-      type = types.package;
-      default = pkgs.docker;
-      defaultText = lib.literalExpression "pkgs.docker";
-      description = "Which Docker package rootless Docker uses.";
+      description = "Run a rootless Docker daemon of the CI user's own, with its own socket and data. No docker group is created.";
     };
     authorizedKeys = mkOption {
       type = types.listOf types.str;
@@ -57,17 +51,6 @@ in
     };
   }
     (lib.mkIf cfg.rootlessDocker {
-      virtualisation.docker.rootless = {
-        enable = true;
-        package = cfg.dockerPackage;
-      };
-
-      systemd.user.services.docker.unitConfig.ConditionUser = lib.mkForce cfg.name;
-
-      environment.extraInit = ''
-        if [ -z "$DOCKER_HOST" -a -n "$XDG_RUNTIME_DIR" -a "$(${pkgs.coreutils}/bin/id -un)" = ${lib.escapeShellArg cfg.name} ]; then
-          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
-        fi
-      '';
+      dotfiles.nixos.rootlessDocker.users = [ cfg.name ];
     })]);
 }

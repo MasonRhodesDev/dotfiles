@@ -51,14 +51,18 @@ fromSolutions // {
     (name: m: "machine ${name} has ${toString m.extraModules} extraModules. Move them into a solution.")
     (lib.filterAttrs (_: m: m.extraModules > 0) real));
 
-  nixos-ci-docker =
+  nixos-docker-isolation =
     let
       system = stub.stub-nixos.nixosConfiguration.config;
       ci = system.dotfiles.nixos.ciUser.name;
+      owner = stub.stub-nixos.user.name;
       condition = system.systemd.user.services.docker.unitConfig.ConditionUser;
     in
-    decided "nixos-ci-docker" (lib.optional (condition != ci)
-      "stub-nixos runs rootless Docker for ${builtins.toJSON condition}, not for the CI user ${ci} alone");
+    decided "nixos-docker-isolation" (
+      lib.optional (lib.sort lib.lessThan condition != lib.sort lib.lessThan [ "|${ci}" "|${owner}" ])
+        "stub-nixos runs rootless Docker for ${builtins.toJSON condition}, not for the CI user ${ci} and the owner ${owner} each"
+      ++ lib.optional system.virtualisation.docker.enable "stub-nixos runs root Docker"
+      ++ lib.optional (system.users.groups ? docker) "stub-nixos has a docker group");
 
   root-reloads = decided "root-reloads" (lib.concatLists (lib.mapAttrsToList
     (name: m: lib.concatLists (lib.mapAttrsToList
