@@ -51,6 +51,15 @@ fromSolutions // {
     (name: m: "machine ${name} has ${toString m.extraModules} extraModules. Move them into a solution.")
     (lib.filterAttrs (_: m: m.extraModules > 0) real));
 
+  nixos-ci-docker =
+    let
+      system = stub.stub-nixos.nixosConfiguration.config;
+      ci = system.dotfiles.nixos.ciUser.name;
+      condition = system.systemd.user.services.docker.unitConfig.ConditionUser;
+    in
+    decided "nixos-ci-docker" (lib.optional (condition != ci)
+      "stub-nixos runs rootless Docker for ${builtins.toJSON condition}, not for the CI user ${ci} alone");
+
   root-reloads = decided "root-reloads" (lib.concatLists (lib.mapAttrsToList
     (name: m: lib.concatLists (lib.mapAttrsToList
       (id: step: map (path: "${name}: ${id} declares ${path} with no reload, and its reader reads it only when told")

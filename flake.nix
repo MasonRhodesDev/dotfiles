@@ -42,6 +42,8 @@
     {
       homeConfigurations = configurations "linux";
       darwinConfigurations = configurations "darwin";
+      nixosConfigurations = lib.mapAttrs (_: m: m.nixosConfiguration)
+        (lib.filterAttrs (_: m: m.nixosConfiguration != null) machines);
 
       lib = {
         inherit (dot) resolve;
