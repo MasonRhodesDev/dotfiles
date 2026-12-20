@@ -5,6 +5,7 @@ let
   cfg = ci.githubRunners;
 
   slice = "runners.slice";
+  incompleteStatus = 78;
   imageTag = "dotfiles-github-runner:${builtins.substring 0 16 (builtins.hashFile "sha256" cfg.dockerfile)}";
   buildContext = pkgs.writeTextDir "Dockerfile" (builtins.readFile cfg.dockerfile);
 
@@ -43,7 +44,7 @@ in
     runners = mkOption {
       type = types.attrsOf runnerType;
       default = { };
-      description = "Long-lived GitHub Actions runners, one per registration target. Each runs as the CI user in its own container in the CI user's rootless Docker, and is registered once with a one-time token (see the README).";
+      description = "GitHub Actions runners, one per registration target. Each runs as the CI user in the CI user's rootless Docker, in a container created from the image for one job and removed after it, and is registered once with a one-time token (see the README).";
     };
     dockerfile = mkOption {
       type = types.path;
@@ -58,7 +59,7 @@ in
     memoryMiB = mkOption {
       type = types.ints.positive;
       default = 6144;
-      description = "Memory, in MiB, that one runner container and all of them together may use. No swap.";
+      description = "Memory, in MiB, that one runner container, the image build, and all of them together may use. No swap.";
     };
     cpus = mkOption {
       type = types.ints.positive;
@@ -110,13 +111,17 @@ in
         RUNNER_MEMORY_MIB = toString cfg.memoryMiB;
         RUNNER_CPUS = toString cfg.cpus;
         RUNNER_PIDS = toString cfg.pids;
+        RUNNER_INCOMPLETE_STATUS = toString incompleteStatus;
       };
       serviceConfig = {
         ExecStart = lib.getExe hostScript;
         StateDirectory = "github-runners/${key}";
         StateDirectoryMode = "0700";
         Restart = "on-failure";
+        RestartPreventExitStatus = incompleteStatus;
         RestartSec = 30;
+        RestartSteps = 10;
+        RestartMaxDelaySec = "30min";
         TimeoutStopSec = 120;
       };
     }) cfg.runners;

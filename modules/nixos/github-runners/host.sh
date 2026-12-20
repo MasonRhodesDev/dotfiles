@@ -1,7 +1,9 @@
+credentials=(.runner .credentials .credentials_rsaparams)
+
 docker rm --force "$RUNNER_CONTAINER" "$RUNNER_CONTAINER-register" >/dev/null 2>&1 || true
 
 if ! docker image inspect "$RUNNER_IMAGE" >/dev/null 2>&1; then
-  docker build --tag "$RUNNER_IMAGE" "$RUNNER_BUILD_CONTEXT"
+  DOCKER_BUILDKIT=0 docker build --cgroup-parent "$RUNNER_SLICE" --tag "$RUNNER_IMAGE" "$RUNNER_BUILD_CONTEXT"
 fi
 
 cpus=$RUNNER_CPUS
@@ -31,11 +33,23 @@ if [ -e "$RUNNER_TOKEN_FILE" ]; then
   exec 3<&-
 fi
 
-if [ ! -s "$STATE_DIRECTORY/.runner" ]; then
+missing=()
+for file in "${credentials[@]}"; do
+  [ -s "$STATE_DIRECTORY/$file" ] || missing+=("$file")
+done
+
+if [ "${#missing[@]}" -eq "${#credentials[@]}" ]; then
   echo "$RUNNER_NAME is not registered. Write a registration token to $RUNNER_TOKEN_FILE to register it." >&2
   exit 0
 fi
 
-exec docker run "${common[@]}" --name "$RUNNER_CONTAINER" \
-  --volume "$STATE_DIRECTORY:/state:ro" \
-  "$RUNNER_IMAGE" /github-runner.sh run
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "$RUNNER_NAME has an incomplete registration in $STATE_DIRECTORY, missing ${missing[*]}. Write a registration token to $RUNNER_TOKEN_FILE and restart the unit to register it again." >&2
+  exit "$RUNNER_INCOMPLETE_STATUS"
+fi
+
+while true; do
+  docker run "${common[@]}" --name "$RUNNER_CONTAINER" \
+    --volume "$STATE_DIRECTORY:/state:ro" \
+    "$RUNNER_IMAGE" /github-runner.sh run
+done
