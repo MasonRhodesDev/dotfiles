@@ -97,7 +97,34 @@ or, from the owner's desktop:
 nixos-rebuild switch --flake <flake>#<name> --target-host root@<host>
 ```
 
-The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups and 700 homes. Where rootless Docker is enabled, only the CI user runs a daemon.
+The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups and 700 homes. Rootless Docker is per user: `ciUser.rootlessDocker` (on by default) and `owner.rootlessDocker` (off by default) each start a daemon with its own socket and data. There is no docker group and no root Docker, so neither user can reach the other's containers.
+
+### GitHub Actions runners
+
+`ciUser.githubRunners.runners` runs long-lived GitHub Actions runners as the CI user, one container per runner in the CI user's rootless Docker. Each entry is one registration target, an organization or a repository:
+
+```nix
+dotfiles.nixos.ciUser.githubRunners.runners.<runner> = {
+  url = "https://github.com/<org>";
+  labels = [ "<label>" ];
+};
+```
+
+The image is built locally from `modules/nixos/github-runners/gha-runner.Dockerfile`, or the `dockerfile` option. All runners share one cap set by `memoryMiB` and `cpus` (6 GiB with no swap, and 4 CPUs, by default), and each container gets the same cap, lowered to the machine's CPU count if that is smaller, so one large job can use all of it.
+
+No GitHub token is stored on the machine. A runner registers once, from a one-time registration token that root writes to a tmpfs directory only the CI user can read. The runner consumes the token, deletes it, and keeps only GitHub's runner credentials in the CI user's `~/.local/state/github-runners/<runner>`. From a machine signed in to `gh` as an admin of the target:
+
+```sh
+gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token \
+  | ssh root@<host> 'install -o <ci user> -g <ci user> -m 600 /dev/stdin /run/github-runner-registration/<runner> \
+      && systemctl --user -M <ci user>@ restart github-runner-<runner>'
+```
+
+For a repository target, use `repos/<owner>/<repo>/actions/runners/registration-token`. The token is valid for an hour. The restart registers the runner, which then stays up across reboots. A token that fails is still deleted, so fetch a fresh one and run the command again. The same command registers a runner again, for example after it was removed on GitHub.
+
+`nixos-rebuild switch` does not restart user services, so after a switch that changes the runners or their Dockerfile, restart them as root with `systemctl --user -M <ci user>@ restart 'github-runner-*'`. A restart starts a fresh container from the image, which builds first if the Dockerfile changed.
+
+A long-lived runner keeps its container between jobs, so anything a job leaves in the container's home (keys, `~/.docker/config.json`, installed packages) is there for the next job, including jobs from other repositories on an organization runner. Use it only for repositories whose workflows you trust.
 
 ## dot
 

@@ -25,9 +25,21 @@ in
       default = true;
       description = "Allocate a subuid and subgid range to the owner, so rootless containers can run as them.";
     };
+    rootlessDocker = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Run a rootless Docker daemon of the owner's own, with its own socket and data, separate from the CI user's. No docker group is created and root Docker stays off. Needs autoSubUidGidRange.";
+    };
   };
 
   config = {
+    dotfiles.nixos.rootlessDocker.users = lib.mkIf cfg.rootlessDocker [ machine.user.name ];
+
+    assertions = [{
+      assertion = cfg.rootlessDocker -> cfg.autoSubUidGidRange;
+      message = "dotfiles.nixos.owner.rootlessDocker needs dotfiles.nixos.owner.autoSubUidGidRange, because rootless Docker maps container users into the owner's subuid range.";
+    }];
+
     users.users.${machine.user.name} = {
       isNormalUser = true;
       home = machine.user.home;

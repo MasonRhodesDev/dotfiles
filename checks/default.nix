@@ -51,14 +51,25 @@ fromSolutions // {
     (name: m: "machine ${name} has ${toString m.extraModules} extraModules. Move them into a solution.")
     (lib.filterAttrs (_: m: m.extraModules > 0) real));
 
-  nixos-ci-docker =
+  nixos-docker-isolation =
     let
       system = stub.stub-nixos.nixosConfiguration.config;
       ci = system.dotfiles.nixos.ciUser.name;
+      owner = stub.stub-nixos.user.name;
       condition = system.systemd.user.services.docker.unitConfig.ConditionUser;
+      runnerUnits = lib.filterAttrs (name: _: lib.hasPrefix "github-runner-" name || name == "runners.slice")
+        system.systemd.user.units;
     in
-    decided "nixos-ci-docker" (lib.optional (condition != ci)
-      "stub-nixos runs rootless Docker for ${builtins.toJSON condition}, not for the CI user ${ci} alone");
+    decided "nixos-docker-isolation" (
+      lib.optional (lib.sort lib.lessThan condition != lib.sort lib.lessThan [ "|${ci}" "|${owner}" ])
+        "stub-nixos runs rootless Docker for ${builtins.toJSON condition}, not for the CI user ${ci} and the owner ${owner} each"
+      ++ lib.optional system.virtualisation.docker.enable "stub-nixos runs root Docker"
+      ++ lib.optional (system.users.groups ? docker) "stub-nixos has a docker group"
+      ++ lib.optional (lib.length (lib.attrNames runnerUnits) < 2) "stub-nixos lacks a runner service or slice to check"
+      ++ lib.mapAttrsToList (name: _: "stub-nixos runs ${name} for someone other than ${ci}")
+        (lib.filterAttrs (_: unit: lib.filter (lib.hasPrefix "ConditionUser=") (lib.splitString "\n" unit.text) != [ "ConditionUser=${ci}" ]) runnerUnits)
+      ++ lib.mapAttrsToList (name: _: "stub-nixos has a system unit ${name}, but runners belong in the CI user's manager")
+        (lib.filterAttrs (name: _: lib.hasPrefix "github-runner" name) system.systemd.services));
 
   root-reloads = decided "root-reloads" (lib.concatLists (lib.mapAttrsToList
     (name: m: lib.concatLists (lib.mapAttrsToList

@@ -7,7 +7,9 @@ in
   imports = [
     ./openssh.nix
     ./tailscale.nix
+    ./rootless-docker.nix
     ./ci-user.nix
+    ./github-runners
     ./owner-user.nix
   ];
 
