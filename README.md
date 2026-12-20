@@ -122,6 +122,8 @@ gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token \
 
 For a repository target, use `repos/<owner>/<repo>/actions/runners/registration-token`. The token is valid for an hour. The restart registers the runner, which then stays up across reboots. A token that fails is still deleted, so fetch a fresh one and run the command again. The same command registers a runner again, for example after it was removed on GitHub.
 
+`nixos-rebuild switch` does not restart user services, so after a switch that changes the runners or their Dockerfile, restart them as root with `systemctl --user -M <ci user>@ restart 'github-runner-*'`. A restart starts a fresh container from the image, which builds first if the Dockerfile changed.
+
 A long-lived runner keeps its container between jobs, so anything a job leaves in the container's home (keys, `~/.docker/config.json`, installed packages) is there for the next job, including jobs from other repositories on an organization runner. Use it only for repositories whose workflows you trust.
 
 ## dot
