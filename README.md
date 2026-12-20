@@ -126,7 +126,7 @@ For a repository target, use `repos/<owner>/<repo>/actions/runners/registration-
 
 Each job runs in a container created from the image for that job alone, with `run.sh --once`, and removed when it exits. The next job gets a new container, so keys, `~/.docker/config.json` and packages installed with `sudo` in one job are gone for the next. Only the registration persists, mounted read only. A job can still read the runner's credentials while it runs, so use a runner only for repositories whose workflows you trust.
 
-If the runner exits without having started a job, the unit fails and systemd starts it again after 30 seconds, backing off to 30 minutes. If only some of the registration files are present, the unit fails and stays stopped, naming the missing files, until a new registration token is written and the unit restarted as above.
+If the runner exits without having started a job, the unit fails and systemd starts it again after 30 seconds, backing off to 30 minutes. A completed job resets the backoff. If only some of the registration files are present, the unit fails and stays stopped, naming the missing files, until a new registration token is written and the unit restarted as above.
 
 ## dot
 

@@ -25,6 +25,7 @@ case "$1" in
     for file in "${credentials[@]}"; do
       install -o runner -g runner -m 600 "/state/$file" "$file"
     done
+    set -m
     RUNNER_MANUALLY_TRAP_SIG=1 "${as_runner[@]}" ./run.sh --once &
     listener=$!
     trap 'kill -TERM "$listener" 2>/dev/null || true' TERM INT

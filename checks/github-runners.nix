@@ -7,6 +7,14 @@ let
     else lib.head (lib.attrValues services);
   env = removeAttrs unit.environment [ "DOCKER_HOST" ];
   exports = lib.concatStrings (lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}\n") env);
+  runnerVersion = "2.337.0";
+  upstream = file: hash: pkgs.fetchurl {
+    url = "https://raw.githubusercontent.com/actions/runner/v${runnerVersion}/src/Misc/layoutroot/${file}";
+    inherit hash;
+  };
+  runSh = upstream "run.sh" "sha256-s51+DKkhoxiff+TgovaGtGcZ1MzCZH8VbxRAfsRRfo8=";
+  runHelper = upstream "run-helper.sh.template" "sha256-bnXmI8/kGDGq5dxLBZ0IaakzVe/5lfy7I+OO2kJNgvE=";
+  shell = "${pkgs.bashInteractive}/bin/bash";
 in
 pkgs.runCommand "check-github-runners" { } ''
   set -u
@@ -18,6 +26,11 @@ pkgs.runCommand "check-github-runners" { } ''
   cat > "$fakes/docker" <<'EOF'
   #!${pkgs.runtimeShell}
   echo "DOCKER_BUILDKIT=''${DOCKER_BUILDKIT-} $*" >> "$LOG/calls"
+  case " $* " in
+    *" /github-runner.sh register "*)
+      cat > "$LOG/stdin"
+      for file in .runner .credentials .credentials_rsaparams; do echo x > "$STATE_DIRECTORY/$file"; done ;;
+  esac
   case $1 in
     image) [ -e "$LOG/image" ] ;;
     build) touch "$LOG/image" ;;
@@ -27,7 +40,11 @@ pkgs.runCommand "check-github-runners" { } ''
       exit "''${status:-99}" ;;
   esac
   EOF
-  chmod +x "$fakes/docker"
+  cat > "$fakes/systemctl" <<'EOF'
+  #!${pkgs.runtimeShell}
+  echo "systemctl $*" >> "$LOG/calls"
+  EOF
+  chmod +x "$fakes/docker" "$fakes/systemctl"
 
   failures=0
   fail() { echo "FAIL $1"; sed 's/^/  said: /' "$log/err"; sed 's/^/  call: /' "$log/calls" 2>/dev/null; failures=$((failures + 1)); }
@@ -43,6 +60,8 @@ pkgs.runCommand "check-github-runners" { } ''
       ${pkgs.runtimeShell} -o errexit -o nounset -o pipefail ${../modules/nixos/github-runners/host.sh} 2> "$log/err"
   }
   runs() { grep -c '^DOCKER_BUILDKIT= run ' "$log/calls" || true; }
+  resets() { grep -cxF "systemctl --user reset-failed $RUNNER_UNIT" "$log/calls" || true; }
+  literal() { printf '%s' "$1" | sed 's/[][\.*^$]/\\&/g'; }
 
   [ "${toString unit.serviceConfig.RestartPreventExitStatus}" = "$RUNNER_INCOMPLETE_STATUS" ] \
     || { echo "FAIL RestartPreventExitStatus is not RUNNER_INCOMPLETE_STATUS ($RUNNER_INCOMPLETE_STATUS)"; failures=$((failures + 1)); }
@@ -76,10 +95,120 @@ pkgs.runCommand "check-github-runners" { } ''
   status=0; host || status=$?
   [ "$status" = 75 ] && [ "$(runs)" = 3 ] \
     || fail "three cycles: exits $status with $(runs) runs, wants 75 after 3"
-  [ "$(grep '^DOCKER_BUILDKIT= run ' "$log/calls" | grep -c -- "--rm .*--cgroup-parent $RUNNER_SLICE .*--name $RUNNER_CONTAINER --volume $TMPDIR/state:/state:ro $RUNNER_IMAGE /github-runner.sh run$")" = 3 ] \
+  [ "$(resets)" = 2 ] \
+    || fail "the restart counter is reset after each of the 2 completed jobs and not after the failed one, got $(resets)"
+  cycle="--rm .*--cgroup-parent $(literal "$RUNNER_SLICE") .*--name $(literal "$RUNNER_CONTAINER") --volume $(literal "$TMPDIR/state:/state:ro $RUNNER_IMAGE /github-runner.sh run")$"
+  [ "$(grep '^DOCKER_BUILDKIT= run ' "$log/calls" | grep -c -- "$cycle")" = 3 ] \
     || fail "every cycle runs a fresh --rm container in $RUNNER_SLICE with /state read only"
-  [ "$(grep -c "^DOCKER_BUILDKIT=0 build --cgroup-parent $RUNNER_SLICE --tag $RUNNER_IMAGE " "$log/calls")" = 1 ] \
+  [ "$(grep -c "^DOCKER_BUILDKIT=0 build --cgroup-parent $(literal "$RUNNER_SLICE") --tag $(literal "$RUNNER_IMAGE") " "$log/calls")" = 1 ] \
     || fail "a missing image is built once, by the legacy builder, in $RUNNER_SLICE"
+
+  start 0 75
+  touch "$log/image"
+  echo one-time-token > "$TMPDIR/token"
+  status=0; host || status=$?
+  [ "$status" = 75 ] && [ "$(runs)" = 2 ] && [ ! -e "$TMPDIR/token" ] && [ "$(cat "$log/stdin")" = one-time-token ] \
+    && ! grep -q one-time-token "$log/calls" \
+    && grep -q -- "--name $(literal "$RUNNER_CONTAINER")-register --volume $(literal "$TMPDIR/state:/state") --env " "$log/calls" \
+    || fail "a token registers with /state writable, on stdin only, deletes the file, then runs: exits $status with $(runs) runs"
+
+  home=$TMPDIR/home
+  state=$TMPDIR/container-state
+  inside=$TMPDIR/inside
+  mkdir -p "$inside"
+
+  sed "s|/home/runner|$home|g; s|/state|$state|g" ${../modules/nixos/github-runners/container.sh} > "$TMPDIR/container.sh"
+  grep -qxF "cd $home" "$TMPDIR/container.sh" && grep -qF "$state/" "$TMPDIR/container.sh" \
+    || { echo "FAIL container.sh no longer uses /home/runner and /state, so this check cannot redirect them"; exit 1; }
+
+  cat > "$inside/setpriv" <<'EOF'
+  #!${pkgs.runtimeShell}
+  while [[ ''${1-} == --* ]]; do shift; done
+  exec "$@"
+  EOF
+  cat > "$inside/install" <<'EOF'
+  #!${pkgs.runtimeShell}
+  args=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -o | -g) shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  exec ${pkgs.coreutils}/bin/install "''${args[@]}"
+  EOF
+  chmod +x "$inside/setpriv" "$inside/install"
+
+  fresh() {
+    rm -rf "$log" "$home" "$state"
+    mkdir -p "$log" "$home/bin" "$state"
+    touch "$log/calls"
+    cp ${runSh} "$home/run.sh"
+    cp ${runHelper} "$home/run-helper.sh.template"
+    cat > "$home/bin/Runner.Listener" <<'EOF'
+  #!${shell}
+  echo "$*" > "$LOG/args"
+  grep '^SigIgn:' /proc/$$/status > "$LOG/sigign"
+  case $MODE in
+    job) mkdir -p _diag; touch _diag/Worker_1-utc.log ;;
+    idle)
+      trap 'touch "$LOG/interrupted"; exit 0' INT
+      touch "$LOG/ready"
+      for _ in {1..200}; do sleep 0.1; done
+      exit 1 ;;
+  esac
+  EOF
+    cat > "$home/config.sh" <<'EOF'
+  #!${shell}
+  echo "$ACTIONS_RUNNER_INPUT_TOKEN" > "$LOG/token"
+  for file in $WRITES; do echo x > "$file"; done
+  EOF
+    chmod +x "$home/run.sh" "$home/run-helper.sh.template" "$home/bin/Runner.Listener" "$home/config.sh"
+    chmod u+w "$home/run.sh" "$home/run-helper.sh.template"
+    sed -i '1s|.*|#!${shell}|' "$home/run.sh" "$home/run-helper.sh.template"
+  }
+  container() {
+    LOG=$log PATH="$inside:$PATH" ${shell} "$TMPDIR/container.sh" "$@" > "$log/err" 2>&1
+  }
+  registered() { for file in .runner .credentials .credentials_rsaparams; do echo x > "$state/$file"; done; }
+
+  for expected in "job 0" "nojob 75"; do
+    read -r mode want <<< "$expected"
+    fresh
+    registered
+    status=0; MODE=$mode container run || status=$?
+    [ "$status" = "$want" ] && [ "$(cat "$log/args")" = "run --once" ] \
+      || fail "container run, $mode: exits $status, wants $want after Runner.Listener run --once"
+  done
+
+  fresh
+  registered
+  LOG=$log MODE=idle PATH="$inside:$PATH" env --default-signal=INT --default-signal=QUIT \
+    ${shell} "$TMPDIR/container.sh" run > "$log/err" 2>&1 &
+  outer=$!
+  for _ in {1..100}; do [ -e "$log/ready" ] && break; sleep 0.1; done
+  [ -e "$log/ready" ] || fail "container run never started an idle listener"
+  read -r _ ignored < "$log/sigign"
+  [ $((16#$ignored & 2)) = 0 ] || fail "the listener starts with SIGINT ignored (SigIgn $ignored), so a stop cannot reach it"
+  kill -TERM "$outer"
+  for _ in {1..50}; do kill -0 "$outer" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$outer" 2>/dev/null; then
+    fail "container run is still up 5 s after SIGTERM"
+  else
+    status=0; wait "$outer" || status=$?
+    [ -e "$log/interrupted" ] && [ "$status" = 75 ] \
+      || fail "SIGTERM to container.sh interrupts the idle listener: exits $status"
+  fi
+
+  fresh
+  status=0; echo one-time-token | WRITES=".runner .credentials .credentials_rsaparams" RUNNER_URL=u RUNNER_NAME=n RUNNER_LABELS= container register || status=$?
+  [ "$status" = 0 ] && [ "$(cat "$log/token")" = one-time-token ] && [ "$(ls -A "$state" | wc -l)" = 3 ] \
+    || fail "container register: exits $status, wants 0 with all three files in /state"
+
+  fresh
+  status=0; echo one-time-token | WRITES=".runner .credentials" RUNNER_URL=u RUNNER_NAME=n RUNNER_LABELS= container register || status=$?
+  [ "$status" = 1 ] && [ -z "$(ls -A "$state")" ] \
+    || fail "a partial config.sh: exits $status, wants 1 with nothing in /state"
 
   [ "$failures" = 0 ] || exit 1
   touch $out

@@ -11,7 +11,7 @@ let
 
   hostScript = pkgs.writeShellApplication {
     name = "github-runner";
-    runtimeInputs = [ config.dotfiles.nixos.rootlessDocker.package pkgs.coreutils ];
+    runtimeInputs = [ config.dotfiles.nixos.rootlessDocker.package config.systemd.package pkgs.coreutils ];
     text = builtins.readFile ./host.sh;
   };
 
@@ -103,6 +103,7 @@ in
         RUNNER_URL = runner.url;
         RUNNER_LABELS = lib.concatStringsSep "," runner.labels;
         RUNNER_CONTAINER = unitName key;
+        RUNNER_UNIT = "${unitName key}.service";
         RUNNER_TOKEN_FILE = tokenFile key;
         RUNNER_IMAGE = imageTag;
         RUNNER_BUILD_CONTEXT = "${buildContext}";

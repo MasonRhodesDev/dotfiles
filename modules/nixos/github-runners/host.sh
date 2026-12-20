@@ -52,4 +52,5 @@ while true; do
   docker run "${common[@]}" --name "$RUNNER_CONTAINER" \
     --volume "$STATE_DIRECTORY:/state:ro" \
     "$RUNNER_IMAGE" /github-runner.sh run
+  systemctl --user reset-failed "$RUNNER_UNIT" || true
 done
