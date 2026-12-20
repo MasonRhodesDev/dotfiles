@@ -101,7 +101,7 @@ The home-manager side of the same machine stays on `dot switch`, run as the owne
 
 ### GitHub Actions runners
 
-`ciUser.githubRunners.runners` runs long-lived GitHub Actions runners as the CI user, one container per runner in the CI user's rootless Docker. Each entry is one registration target, an organization or a repository:
+`ciUser.githubRunners.runners` runs GitHub Actions runners as the CI user in the CI user's rootless Docker. Each entry is one registration target, an organization or a repository:
 
 ```nix
 dotfiles.nixos.ciUser.githubRunners.runners.<runner> = {
@@ -110,9 +110,9 @@ dotfiles.nixos.ciUser.githubRunners.runners.<runner> = {
 };
 ```
 
-The image is built locally from `modules/nixos/github-runners/gha-runner.Dockerfile`, or the `dockerfile` option. All runners share one cap set by `memoryMiB` and `cpus` (6 GiB with no swap, and 4 CPUs, by default), and each container gets the same cap, lowered to the machine's CPU count if that is smaller, so one large job can use all of it.
+The image is built locally from `modules/nixos/github-runners/gha-runner.Dockerfile`, or the `dockerfile` option. All runners and the image build share one cap set by `memoryMiB` and `cpus` (6 GiB with no swap, and 4 CPUs, by default), and each container gets the same cap, lowered to the machine's CPU count if that is smaller, so one large job can use all of it. The build uses Docker's legacy builder, because BuildKit in rootless Docker 29.9.3 ignored `--cgroup-parent` when tested and would run the build outside the cap.
 
-No GitHub token is stored on the machine. A runner registers once, from a one-time registration token that root writes to a tmpfs directory only the CI user can read. The runner consumes the token, deletes it, and keeps only GitHub's runner credentials in the CI user's `~/.local/state/github-runners/<runner>`. From a machine signed in to `gh` as an admin of the target:
+No GitHub token is stored on the machine. A runner registers once, from a one-time registration token that root writes to a tmpfs directory only the CI user can read. The unit reads the token, deletes its file, and passes the token on stdin to a registration container, which hands it to `config.sh` in its environment. Only GitHub's runner credentials are kept, in the CI user's `~/.local/state/github-runners/<runner>`. From a machine signed in to `gh` as an admin of the target:
 
 ```sh
 gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token \
@@ -120,11 +120,13 @@ gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token \
       && systemctl --user -M <ci user>@ restart github-runner-<runner>'
 ```
 
-For a repository target, use `repos/<owner>/<repo>/actions/runners/registration-token`. The token is valid for an hour. The restart registers the runner, which then stays up across reboots. A token that fails is still deleted, so fetch a fresh one and run the command again. The same command registers a runner again, for example after it was removed on GitHub.
+For a repository target, use `repos/<owner>/<repo>/actions/runners/registration-token`. The token is valid for an hour. The restart registers the runner, and the unit starts with the CI user's lingering manager at boot. A token that fails is still deleted, so fetch a fresh one and run the command again. The same command registers a runner again, for example after it was removed on GitHub.
 
 `nixos-rebuild switch` does not restart user services, so after a switch that changes the runners or their Dockerfile, restart them as root with `systemctl --user -M <ci user>@ restart 'github-runner-*'`. A restart starts a fresh container from the image, which builds first if the Dockerfile changed.
 
-A long-lived runner keeps its container between jobs, so anything a job leaves in the container's home (keys, `~/.docker/config.json`, installed packages) is there for the next job, including jobs from other repositories on an organization runner. Use it only for repositories whose workflows you trust.
+Each job runs in a container created from the image for that job alone, with `run.sh --once`, and removed when it exits. The next job gets a new container, so keys, `~/.docker/config.json` and packages installed with `sudo` in one job are gone for the next. Only the registration persists, mounted read only. A job can still read the runner's credentials while it runs, so use a runner only for repositories whose workflows you trust.
+
+If the runner exits without having started a job, the unit fails and systemd starts it again after 30 seconds, backing off to 30 minutes. A completed job resets the backoff. If only some of the registration files are present, the unit fails and stays stopped, naming the missing files, until a new registration token is written and the unit restarted as above.
 
 ## dot
 

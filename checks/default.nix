@@ -118,6 +118,8 @@ fromSolutions // {
 
   tailscale-join = import ./tailscale-join.nix { inherit pkgs stub; };
 
+  github-runners = import ./github-runners.nix { inherit lib pkgs stub; };
+
   infisical-consumers = import ./infisical-consumers.nix { inherit lib pkgs stub; };
 
   credential-chain = import ./credential-chain.nix { inherit lib pkgs stub evalHome; };
