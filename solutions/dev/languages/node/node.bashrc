@@ -11,7 +11,16 @@ if [ -z "$_fnm" ]; then
     done
 fi
 if [ -n "$_fnm" ] && [[ $- == *i* && -z ${CLAUDECODE-} ]]; then
-    eval "$("$_fnm" env --use-on-cd --version-file-strategy=recursive --shell bash)"
+    eval "$("$_fnm" env --version-file-strategy=recursive --shell bash)"
+    __fnm_use_on_cd() {
+        local level=info
+        [ -e "$FNM_DIR/aliases/default" ] || level=quiet
+        fnm use --silent-if-unchanged --log-level="$level" </dev/null
+    }
+    cd() {
+        builtin cd "$@" || return
+        __fnm_use_on_cd || :
+    }
 elif [ -n "$_fnm" ]; then
     fnm() {
         local bin
