@@ -36,6 +36,7 @@ let
   userJoin = m: (home m).home.activation ? tailscaleJoin;
   xcodeSetup = m: lib.hasInfix "-xcode-setup " (system m).system.activationScripts.postActivation.text;
   nodeOnSshPath = m: (home m).home.file ? ".local/bin/node";
+  serveSimOnSshPath = m: (home m).home.file ? ".local/bin/serve-sim";
   sshConfig = m: (home m).home.file.".ssh/config".text or "";
   hasHost = host: m: lib.hasInfix "\nHost ${host}\n" "\n${sshConfig m}";
 
@@ -72,9 +73,11 @@ expect "the headless Mac server gets no cask" (gui server).casks [ ]
 ++ holds "the Mac server hosts T3 agents with its own launchd agent setup" ((home server).home.activation ? t3code)
 ++ holds "ios-dev sets up Xcode on the Mac server" (xcodeSetup server)
 ++ holds "ios-dev puts node on the Mac server's SSH PATH for T3's device tools" (nodeOnSshPath server)
+++ holds "ios-dev puts serve-sim on the Mac server's SSH PATH for Orca's emulator" (serveSimOnSshPath server)
+++ holds "without ios-dev, the Mac server links no serve-sim into ~/.local/bin" (!serveSimOnSshPath serverWithoutIos)
 ++ holds "without ios-dev, the Mac server sets up no Xcode" (!xcodeSetup serverWithoutIos)
 ++ holds "without ios-dev, the Mac server links no node into ~/.local/bin" (!nodeOnSshPath serverWithoutIos)
-++ lib.concatMap (id: holds "${id} is darwin only, so a Linux server with ios-dev skips it" (!lib.elem id linuxWithIos.enabled)) [ "xcode" "t3-device-host" ]
+++ lib.concatMap (id: holds "${id} is darwin only, so a Linux server with ios-dev skips it" (!lib.elem id linuxWithIos.enabled)) [ "xcode" "t3-device-host" "orca-device-host" ]
 ++ holds "the work laptop has a work-mac Host at the private address" (hasHost "work-mac" stub.stub-work-laptop && lib.hasInfix "HostName work-mac.example.invalid" (sshConfig stub.stub-work-laptop))
 ++ holds "without the private entry, the work laptop has no work-mac Host" (!hasHost "work-mac" laptopWithoutServer)
 ++ lib.concatMap (m: holds "${m.name} has no work-mac Host" (!hasHost "work-mac" m)) [ server stub.stub-gaming-desktop stub.stub-headless stub.stub-thin-mac ]
