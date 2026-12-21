@@ -3,7 +3,8 @@ local handsFound, hands = pcall(require, "machands")
 Machands = handsFound and hands or nil
 if not handsFound and not tostring(hands):find("not found") then print("machands did not load: " .. tostring(hands)) end
 local config = hs.json.read(hs.configdir .. "/keymap.json")
-local engine = dofile(hs.configdir .. "/remap.lua").new(config)
+local remap = dofile(hs.configdir .. "/remap.lua")
+local engine = remap.new(config)
 
 local types, props = hs.eventtap.event.types, hs.eventtap.event.properties
 local LEFT_CMD, RIGHT_CMD = 0x08, 0x10
@@ -14,11 +15,21 @@ Watcher = hs.application.watcher.new(function(_, kind, app)
   if kind == hs.application.watcher.activated then front = app:bundleID() end
 end):start()
 
-local function run(argv)
+local running = {}
+local run = remap.runner(function(argv, done)
   local args = { "PATH=" .. config.path }
   for _, arg in ipairs(argv) do args[#args + 1] = arg end
-  hs.task.new("/usr/bin/env", nil, args):start()
-end
+  local task
+  task = hs.task.new("/usr/bin/env", function()
+    running[task] = nil
+    done()
+  end, args)
+  running[task] = true
+  if not task:start() then
+    running[task] = nil
+    done()
+  end
+end)
 
 
 Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined }, function(event)
@@ -45,10 +56,10 @@ Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined }, funct
   read.alt = flags.alt or false
   read.shift = flags.shift or false
   read.app = front
-  local what, arg = engine:decide(read)
+  local what, arg, lane = engine:decide(read)
   if what == "pass" then return false end
   if what == "rewrite" then event:setFlags(arg) return false end
-  if what == "run" then run(arg) end
+  if what == "run" then run(lane, arg) end
   return true
 end)
 

@@ -124,9 +124,22 @@ for _, case in ipairs(cases.fn) do
   local engine = remap.new(config)
   expect(case.name .. ": pressed", engine, on(), "run", case.arg)
   expect(case.name .. ": its repeat does nothing", engine, on({ repeated = true }), "swallow")
-  expect(case.name .. ": its key-up is swallowed", engine, on({ down = false }), "swallow")
+  if case.release then
+    expect(case.name .. ": its key-up runs the release command", engine, on({ down = false }), "run", case.release)
+  else
+    expect(case.name .. ": its key-up is swallowed", engine, on({ down = false }), "swallow")
+  end
   expect(case.name .. ": the next key-up passes", engine, on({ down = false }), "pass")
   expect(case.name .. ": pressed again, it acts again", engine, on(), "run", case.arg)
+  expect(case.name .. ": pressed again after a lost key-up, it acts again", engine, on(), "run", case.arg)
+  if case.release then
+    engine = remap.new(config)
+    expect(case.name .. ": held", engine, on(), "run", case.arg)
+    expect(case.name .. ": its repeats do nothing", engine, on({ repeated = true }), "swallow")
+    expect(case.name .. ": its repeats do nothing, however long", engine, on({ repeated = true }), "swallow")
+    expect(case.name .. ": the modifiers let go before the key, it still releases", engine,
+      apple(case.key, {}, { down = false }), "run", case.release)
+  end
   engine = remap.new(config)
   expect(case.name .. ": key held, then the modifiers: the repeat does nothing", engine, on({ repeated = true }), "swallow")
   expect(case.name .. ": in a terminal too", remap.new(config), on({ app = "net.kovidgoyal.kitty" }), "run", case.arg)
@@ -145,7 +158,61 @@ for _, case in ipairs(cases.fn) do
   end
 end
 
-for _, key in ipairs({ "F1", "F2", "F5", "F6" }) do
+local function started(name, launched, want)
+  local got = {}
+  for i, process in ipairs(launched) do got[i] = process.argv end
+  if not same(got, want) then
+    failed = failed + 1
+    print(string.format("FAIL %s: started %s, want %s", name, show(got), show(want)))
+  end
+end
+
+for _, case in ipairs(cases.fn) do
+  if case.release then
+    local launched = {}
+    local run = remap.runner(function(argv, done) launched[#launched + 1] = { argv = argv, done = done } end)
+    local engine = remap.new(config)
+    local function act(event)
+      local what, argv, lane = engine:decide(event)
+      if what == "run" then run(lane, argv) end
+    end
+    local function on(over) return apple(case.key, case, over) end
+    local super = cases.super[1]
+
+    act(on())
+    act(on({ down = false }))
+    started(case.name .. ": tapped, its release waits for the press command to exit", launched, { case.arg })
+    act(on())
+    started(case.name .. ": pressed again, it waits behind the queued release", launched, { case.arg })
+    act(press({ key = super.key, ctrl = super.ctrl, alt = super.alt, shift = super.shift, leftCmd = true }))
+    started(case.name .. ": another key does not wait for it", launched, { case.arg, super.arg })
+    launched[1].done()
+    started(case.name .. ": the press command exited, the release starts", launched, { case.arg, super.arg, case.release })
+    launched[3].done()
+    started(case.name .. ": the release exited, the next press starts", launched, { case.arg, super.arg, case.release, case.arg })
+    act(on({ down = false }))
+    started(case.name .. ": released while that press runs, it waits again", launched, { case.arg, super.arg, case.release, case.arg })
+    launched[4].done()
+    started(case.name .. ": and then runs", launched, { case.arg, super.arg, case.release, case.arg, case.release })
+    launched[5].done()
+    act(on())
+    started(case.name .. ": with nothing queued, a press starts at once", launched, { case.arg, super.arg, case.release, case.arg, case.release, case.arg })
+  end
+end
+
+local function boundAlone(key)
+  for _, case in ipairs(cases.fn) do
+    if case.key == key and not (case.cmd or case.shift or case.ctrl or case.alt) then return true end
+  end
+  return false
+end
+local leftToMac = {}
+for key in pairs(arrives) do
+  if not boundAlone(key) then leftToMac[#leftToMac + 1] = key end
+end
+table.sort(leftToMac)
+assert(#leftToMac > 0, "some Apple key is left to the Mac")
+for _, key in ipairs(leftToMac) do
   local engine = remap.new(config)
   expect(key .. " alone stays the Mac's key", engine, apple(key, {}), "pass")
   expect(key .. ": its repeat too", engine, apple(key, {}, { repeated = true }), "pass")

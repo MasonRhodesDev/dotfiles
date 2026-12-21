@@ -43,25 +43,28 @@ function M.new(config)
     if not event.down then
       held[event.key] = nil
       if was == nil then return "pass" end
-      if was == true then return "swallow" end
-      return "rewrite", was
+      if was.flags then return "rewrite", was.flags end
+      if was.release then return "run", was.release, event.key end
+      return "swallow"
     end
     if was ~= nil and not event.repeated then held[event.key], was = nil, nil end
-    if was == true then return "swallow" end
-    if was then return "rewrite", was end
+    if was then
+      if was.flags then return "rewrite", was.flags end
+      return "swallow"
+    end
 
     local apple = fn[chord(event.key, event.ctrl, event.alt, event.shift, event.leftCmd or event.rightCmd)]
     if apple then
       if event.repeated then return "swallow" end
-      held[event.key] = true
-      return "run", apple.run
+      held[event.key] = { release = apple.release }
+      return "run", apple.run, apple.release and event.key
     end
 
     if event.leftCmd and not event.rightCmd then
       local rule = super[chord(event.key, event.ctrl, event.alt, event.shift)]
       if rule then
         if event.repeated then return "swallow" end
-        held[event.key] = true
+        held[event.key] = {}
         return "run", rule.run
       end
       return "pass"
@@ -70,12 +73,27 @@ function M.new(config)
     if event.ctrl and not event.alt and not event.leftCmd and not event.rightCmd
         and not event.repeated and letters[event.key] and not terminals[event.app or ""] then
       local flags = { cmd = true, shift = event.shift or nil }
-      held[event.key] = flags
+      held[event.key] = { flags = flags }
       return "rewrite", flags
     end
     return "pass"
   end
   return engine
+end
+
+function M.runner(start)
+  local lanes = {}
+  local function advance(lane)
+    local argv = table.remove(lanes[lane], 1)
+    if not argv then lanes[lane] = nil return end
+    start(argv, function() advance(lane) end)
+  end
+  return function(lane, argv)
+    if lane == nil then return start(argv, function() end) end
+    if lanes[lane] then table.insert(lanes[lane], argv) return end
+    lanes[lane] = { argv }
+    advance(lane)
+  end
 end
 
 return M
