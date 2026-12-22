@@ -15,6 +15,14 @@ let
       scope=(${lib.escapeShellArgs [ "--projectId=${project.projectId}" "--env=${project.environment}" ]})
       path=${lib.escapeShellArg (project.path or "")} ;;
   '';
+
+  withoutCredentials = [ "${pkgs.coreutils}/bin/env" ] ++ lib.concatMap (name: [ "-u" name ]) [
+    "INFISICAL_TOKEN"
+    "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"
+    "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"
+    "INFISICAL_CLIENT_ID"
+    "INFISICAL_CLIENT_SECRET"
+  ];
 in
 {
   inherit projects;
@@ -35,15 +43,28 @@ in
     esac
     shift
 
-    for arg in "$@"; do
-      case $arg in
-        --) break ;;
+    options=() runs= child= inline= help=
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --) child=1; shift; break ;;
+        run) runs=1 ;;
+        -c* | --command | --command=*) inline=1 ;;
+        -h | --help) help=1 ;;
         --path | --path=*) path= ;;
       esac
+      options+=("$1")
+      shift
     done
+    if [ -n "$runs" ]; then
+      if [ -n "$inline" ] || [ -z "$child$help" ]; then
+        fail "give run its command after --, as in: run -- COMMAND ARG..., or run -- sh -c 'COMMAND'"
+      fi
+      set -- ${lib.escapeShellArgs withoutCredentials} "$@"
+    fi
+    if [ -n "$child" ]; then set -- -- "$@"; else set --; fi
 
     INFISICAL_TOKEN=$(${infisical.login}) || exit
     export INFISICAL_TOKEN
-    exec infisical "''${scope[@]}" ''${path:+"--path=$path"} "$@"
+    exec infisical "''${scope[@]}" ''${path:+"--path=$path"} "''${options[@]}" "$@"
   '';
 }

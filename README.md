@@ -96,7 +96,7 @@ private.nomad = {
 |--------|----|
 | `private.infisicalProjects.<alias>.projectId`, `.environment` | the project and the environment slug |
 | `private.infisicalProjects.<alias>.path` | the folder to read when the command names none. Optional, `/` by default. |
-| `private.nomad.address` | the Nomad API address, used when `NOMAD_ADDR` is not set |
+| `private.nomad.address` | the Nomad API address, used when `NOMAD_ADDR` is unset or empty |
 | `private.nomad.token.project`, `.key` | the alias and the secret that holds the Nomad token |
 | `private.nomad.token.path` | the folder that holds the secret. Optional, the alias's path by default. |
 | `private.nomad.package` | the nixpkgs attribute of the CLI. Optional, `nomad_2_0` by default. |
@@ -108,7 +108,9 @@ infisical-project <alias> secrets get <KEY> --plain
 infisical-project <alias> run -- <command>
 ```
 
-`nomad` reads the token through `infisical-project` on each run and passes it to the real CLI in its environment, never in an argument or a file. If `NOMAD_TOKEN` is set, the wrapper uses it and does not ask Infisical, so `NOMAD_TOKEN= nomad fmt` runs offline without a token. A set `NOMAD_ADDR` also wins, and the token then goes to that address.
+The command under `run` gets the project's secrets, without `INFISICAL_TOKEN` or the machine identity's client id and secret. Give the command after `--`. `run --command` is refused, so use `run -- sh -c '<commands>'` for a shell line.
+
+`nomad` reads the token through `infisical-project` on each run and passes it to the real CLI in its environment, never in an argument or a file. If `NOMAD_TOKEN` is set, the wrapper uses it and does not ask Infisical, so `NOMAD_TOKEN= nomad fmt` runs offline without a token. A non-empty `NOMAD_ADDR` also wins, and the token then goes to that address. An empty `NOMAD_ADDR` counts as unset.
 
 nixpkgs marks Nomad unfree and the public cache does not hold it, so the first switch compiles it.
 

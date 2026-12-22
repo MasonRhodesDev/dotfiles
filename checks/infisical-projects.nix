@@ -40,6 +40,8 @@ let
       printf '%s\n' "''${NOMAD_TOKEN-unset}" "''${NOMAD_ADDR-unset}" "''${INFISICAL_TOKEN-unset}" > "$LOG/nomad-env"
     '';
   };
+  credentials = [ "INFISICAL_TOKEN" "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID" "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET" "INFISICAL_CLIENT_ID" "INFISICAL_CLIENT_SECRET" ];
+  setAll = toString (map (name: "${name}=fixture-inherited") credentials);
 in
 if wrong != [ ] then throw "check infisical-projects failed:\n${lib.concatMapStrings (w: "  - ${w}\n") wrong}"
 else pkgs.runCommand "check-infisical-projects" { } ''
@@ -49,10 +51,10 @@ else pkgs.runCommand "check-infisical-projects" { } ''
   scratch=$TMPDIR/scratch
   mkdir -p "$fakes" "$scratch/.config/infisical"
   printf '%s\n' INFISICAL_CLIENT_ID=fixture-id INFISICAL_CLIENT_SECRET=fixture-client-secret > "$scratch/.config/infisical/machine.env"
-  echo 'export NOMAD_TOKEN=fixture-session-token' > "$scratch/session-env.sh"
+  printf '%s\n' 'export NOMAD_TOKEN=fixture-session-token' 'echo "$0" >> "$LOG/sourced-session-env"' > "$scratch/session-env.sh"
 
   cat > "$fakes/infisical" <<'EOF'
-  #!${pkgs.runtimeShell}
+  #!${pkgs.runtimeShell} -p
   echo "$*" >> "$LOG/infisical-argv"
   if [ "$1" = login ]; then
     [ "$INFISICAL_UNIVERSAL_AUTH_CLIENT_ID $INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET" = "fixture-id fixture-client-secret" ] || exit 1
@@ -60,13 +62,24 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     exit
   fi
   [ "''${INFISICAL_TOKEN-}" = fixture-access-token ] || exit 1
+  for arg in "$@"; do
+    shift
+    if [ "$arg" = -- ]; then FIXTURE_SECRET=fixture-value exec "$@"; fi
+  done
   case $ANSWER in
     present) echo fixture-nomad-token ;;
     absent) ;;
     refused) echo fixture-partial-answer; exit 1 ;;
   esac
   EOF
-  chmod +x "$fakes/infisical"
+  cat > "$fakes/fixture-command" <<'EOF'
+  #!${pkgs.runtimeShell} -p
+  printf '%s\n' "$@" > "$LOG/child-argv"
+  for name in FIXTURE_SECRET ${toString credentials}; do
+    [ -z "''${!name+x}" ] || echo "$name"
+  done > "$LOG/child-has"
+  EOF
+  chmod +x "$fakes"/*
 
   failures=0
   fail() { echo "FAIL $1"; echo "  said: $said"; for f in "$log"/*; do sed "s|^|  $(basename "$f"): |" "$f"; done; failures=$((failures + 1)); }
@@ -95,6 +108,9 @@ else pkgs.runCommand "check-infisical-projects" { } ''
   run present NOMAD_ADDR=http://other.example.invalid:4646 ${wrapper} status
   nomad_got fixture-nomad-token http://other.example.invalid:4646 || fail "a set NOMAD_ADDR is left alone"
 
+  run present NOMAD_ADDR= ${wrapper} status
+  nomad_got fixture-nomad-token http://nomad.example.invalid:4646 || fail "an empty NOMAD_ADDR counts as unset"
+
   for answer in absent refused; do
     run $answer ${wrapper} status
     [ "$status" = 3 ] && [ ! -e "$log/nomad-env" ] || fail "nomad does not run when the token is $answer"
@@ -102,11 +118,22 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     case $said in *fixture*) fail "a failed read prints nothing Infisical answered" ;; esac
   done
 
-  run present ${infisicalProject} example-scoped run -- fixture-command --path=/theirs
-  [ "$status" = 0 ] && [ "$(asked)" = "--projectId=example-scoped-project --env=example-scoped-env --path=/example-scoped-path run -- fixture-command --path=/theirs" ] \
-    || fail "infisical-project adds the alias's project, environment and path"
-  run present ${infisicalProject} example-scoped run --path /mine -- fixture-command
-  [ "$(asked)" = "--projectId=example-scoped-project --env=example-scoped-env run --path /mine -- fixture-command" ] || fail "a path on the command line replaces the alias's path"
+  run present BASH_ENV="$scratch/session-env.sh" ${infisicalProject} example-shared secrets
+  [ "$status" = 0 ] && [ ! -e "$log/sourced-session-env" ] || fail "neither infisical-project nor its login sources BASH_ENV"
+
+  child_ran() { [ "$status" = 0 ] && [ "$(cat "$log/child-argv" 2>/dev/null)" = "$1" ] && [ "$(cat "$log/child-has")" = FIXTURE_SECRET ]; }
+
+  run present ${setAll} ${infisicalProject} example-scoped run -- fixture-command --path=/theirs
+  child_ran --path=/theirs || fail "a command under run gets the project's secrets and its own arguments, and no Infisical credential"
+  case $(asked) in "--projectId=example-scoped-project --env=example-scoped-env --path=/example-scoped-path run -- "*) ;; *) fail "infisical-project adds the alias's project, environment and path" ;; esac
+  run present ${setAll} ${infisicalProject} example-scoped secrets-manager --silent run --path /mine -- fixture-command run
+  child_ran run || fail "a command under secrets-manager run gets no Infisical credential"
+  case $(asked) in "--projectId=example-scoped-project --env=example-scoped-env secrets-manager --silent run --path /mine -- "*) ;; *) fail "a path on the command line replaces the alias's path" ;; esac
+
+  for args in "run fixture-command" "run --command fixture-command" "run --command=fixture-command" "run -c fixture-command" "run -cfixture-command" "run -c true -- fixture-command"; do
+    run present ${infisicalProject} example-shared $args
+    [ "$status" = 2 ] && [ ! -s "$log/infisical-argv" ] || fail "infisical-project refuses '$args', whose command it cannot strip of credentials"
+  done
 
   for args in "example-typo secrets" "example-shared" ""; do
     run present ${infisicalProject} $args
