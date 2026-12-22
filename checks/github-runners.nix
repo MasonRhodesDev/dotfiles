@@ -7,13 +7,13 @@ let
     else lib.head (lib.attrValues services);
   env = removeAttrs unit.environment [ "DOCKER_HOST" ];
   exports = lib.concatStrings (lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}\n") env);
-  runnerVersion = "2.337.0";
+  runnerVersion = "2.339.1";
   upstream = file: hash: pkgs.fetchurl {
     url = "https://raw.githubusercontent.com/actions/runner/v${runnerVersion}/src/Misc/layoutroot/${file}";
     inherit hash;
   };
   runSh = upstream "run.sh" "sha256-s51+DKkhoxiff+TgovaGtGcZ1MzCZH8VbxRAfsRRfo8=";
-  runHelper = upstream "run-helper.sh.template" "sha256-bnXmI8/kGDGq5dxLBZ0IaakzVe/5lfy7I+OO2kJNgvE=";
+  runHelper = upstream "run-helper.sh.template" "sha256-j3fJ92SKbvRy0+XYq3aeaIAyzrdcL1oMbgCYK1tY2sM=";
   shell = "${pkgs.bashInteractive}/bin/bash";
 in
 pkgs.runCommand "check-github-runners" { } ''
