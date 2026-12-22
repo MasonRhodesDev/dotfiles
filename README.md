@@ -77,6 +77,41 @@ sh ~/.local/share/dotfiles-flake/bootstrap
 
 The bootstrap installs Nix if it is missing, signs in to GitHub with an SSH key so the private repository can be fetched, and runs `dot switch`. Run from elsewhere, `sh bootstrap <repo url>` clones the repository to `$DOTFILES_DIR` (default `~/.local/share/dotfiles-flake`) first.
 
+## Infisical projects and Nomad
+
+`private.infisical` names the one Infisical project whose keys the session env carries. On a machine with `secrets = "infisical"`, two more keys in the entry give its user commands that read from other projects when they run. Both work on Linux and macOS, are installed by home-manager for that user only, and do nothing when the entry leaves them out.
+
+```nix
+private.infisicalProjects.<alias> = {
+  projectId = "<project id>";
+  environment = "<environment slug>";
+};
+private.nomad = {
+  address = "http://nomad.example.com:4646";
+  token = { project = "<alias>"; path = "/<folder>"; key = "<secret name>"; };
+};
+```
+
+| Option | Is |
+|--------|----|
+| `private.infisicalProjects.<alias>.projectId`, `.environment` | the project and the environment slug |
+| `private.infisicalProjects.<alias>.path` | the folder to read when the command names none. Optional, `/` by default. |
+| `private.nomad.address` | the Nomad API address, used when `NOMAD_ADDR` is not set |
+| `private.nomad.token.project`, `.key` | the alias and the secret that holds the Nomad token |
+| `private.nomad.token.path` | the folder that holds the secret. Optional, the alias's path by default. |
+| `private.nomad.package` | the nixpkgs attribute of the CLI. Optional, `nomad_2_0` by default. |
+
+`infisical-project <alias> <args>` logs in with the machine identity in `~/.config/infisical/machine.env` and runs `infisical <args>` against that project and environment. The identity needs access to each project. For example:
+
+```sh
+infisical-project <alias> secrets get <KEY> --plain
+infisical-project <alias> run -- <command>
+```
+
+`nomad` reads the token through `infisical-project` on each run and passes it to the real CLI in its environment, never in an argument or a file. If `NOMAD_TOKEN` is set, the wrapper uses it and does not ask Infisical, so `NOMAD_TOKEN= nomad fmt` runs offline without a token. A set `NOMAD_ADDR` also wins, and the token then goes to that address.
+
+nixpkgs marks Nomad unfree and the public cache does not hold it, so the first switch compiles it.
+
 ## NixOS
 
 A NixOS machine declares its system through `nixos.modules` in the entry. The flake emits `nixosConfigurations.<name>`, which `nixos-rebuild` builds and switches:

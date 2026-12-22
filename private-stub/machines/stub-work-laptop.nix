@@ -9,6 +9,10 @@
   private.trustedNetworks = [ "example-home-wifi" ];
   private.networkZones = { "example-office-wifi" = "work"; };
   private.infisical = { projectId = "example-project"; environment = "example-env"; path = "/example-path"; };
+  private.infisicalProjects = {
+    example-shared = { projectId = "example-shared-project"; environment = "example-shared-env"; };
+    example-scoped = { projectId = "example-scoped-project"; environment = "example-scoped-env"; path = "/example-scoped-path"; };
+  };
   private.workMacServer = { tailnetAddress = "work-mac.example.invalid"; user = "alex"; };
   private.packages = [ "rbw" ];
   private.bedrock = {
