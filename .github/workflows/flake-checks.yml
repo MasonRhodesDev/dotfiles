@@ -1,0 +1,89 @@
+name: Flake checks
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flake-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      machines: ${{ steps.plan.outputs.machines }}
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - name: List the machines to check
+        id: plan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: |
+          plan=$(tools/flake-checks --jobs 4 plan ${BASE:+--base "$BASE"})
+          jq -r 'to_entries[] | "\(.key)=\(.value | tojson)"' <<< "$plan" | tee -a "$GITHUB_OUTPUT"
+
+  machine:
+    name: Machine ${{ matrix.machine }}
+    needs: plan
+    if: needs.plan.outputs.machines != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.plan.outputs.machines) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - run: tools/flake-checks --jobs 4 run "$MACHINE"
+        env:
+          MACHINE: ${{ matrix.machine }}
+
+  group:
+    name: Group ${{ matrix.group }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - name: Allow the nested nix sandbox that build-trust uses
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/flake-checks --jobs 4 run "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+
+  result:
+    name: Flake checks result
+    needs: [plan, machine, group]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[ "$PLAN" = success ] && [ "$GROUP" = success ] && { [ "$MACHINE" = success ] || [ "$MACHINES" = "[]" ]; }'
+        env:
+          PLAN: ${{ needs.plan.result }}
+          GROUP: ${{ needs.group.result }}
+          MACHINE: ${{ needs.machine.result }}
+          MACHINES: ${{ needs.plan.outputs.machines }}

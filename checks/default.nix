@@ -13,17 +13,25 @@ let
     private = [ "internalPanel" "dgpuPci" "softMixerNodes" "xwaylandPrimary" "infisical" "workMacServer" "packages" "bedrock" "buildHost" "networkZones" ];
     identity = [ "work" "tailnets" "buildHosts" ];
   };
-  without =
+  laptopWithout =
     let
       identity = import ../private-stub/identity.nix;
       entry = import ../private-stub/machines/stub-work-laptop.nix;
-      missing = lib.subtractLists (lib.attrNames entry.private) optional.private ++ lib.subtractLists (lib.attrNames identity) optional.identity;
-      variant = name: identity: entry: { inherit name; machine = dot.machineFrom identity name "stub-work-laptop, ${name}" entry; };
+      drop = set: key:
+        if set ? ${key} then removeAttrs set [ key ]
+        else throw "the work laptop stub no longer sets ${key}, so removing it proves nothing";
+      variant = name: identity: entry:
+        lib.nameValuePair "stub-work-laptop-${name}" (dot.machineFrom identity name "stub-work-laptop, ${name}" entry);
     in
-    if missing != [ ] then throw "check machines: the work laptop stub no longer sets ${toString missing}, so removing it proves nothing"
-    else
-      map (key: variant "without-private.${key}" identity (entry // { private = removeAttrs entry.private [ key ]; })) optional.private
-      ++ map (key: variant "without-identity.${key}" (removeAttrs identity [ key ]) entry) optional.identity;
+    lib.listToAttrs (
+      map (key: variant "without-private-${key}" identity (entry // { private = drop entry.private key; })) optional.private
+      ++ map (key: variant "without-identity-${key}" (drop identity key) entry) optional.identity);
+
+  machineChecks = lib.mapAttrs'
+    (name: m: lib.nameValuePair "machine-${name}" (pkgs.writeText "check-machine-${name}" (lib.concatMapStrings
+      (system: "${builtins.unsafeDiscardStringContext system.drvPath}\n")
+      ([ m.build ] ++ lib.optional (m.nixosConfiguration != null) m.nixosConfiguration.config.system.build.toplevel))))
+    (stub // laptopWithout);
 
   keepOriginal = import ../modules/home/keep-original.nix { inherit pkgs; };
 
@@ -32,20 +40,13 @@ let
       (s.checks (builtins.intersectAttrs (lib.functionArgs s.checks) { inherit pkgs inputs lib keepOriginal evalHome; })))
     dot.catalog.solutions;
 in
-fromSolutions // {
+fromSolutions // machineChecks // {
   resolver = decided "resolver" (import ./resolver.nix { inherit dot; });
 
   traits = decided "traits" (lib.concatLists (lib.mapAttrsToList
     (trait: t: map (value: "private-stub has no machine with ${trait} = ${builtins.toJSON value}")
       (lib.filter (value: !lib.any (m: lib.elem value (lib.toList m.traits.${trait})) (lib.attrValues stub)) t.values))
     dot.catalog.traits.schema));
-
-  machines = pkgs.runCommand "check-machines" { } ''
-    cat > $out <<'EOF'
-    ${lib.concatStrings (lib.mapAttrsToList
-      (name: m: "${name} ${builtins.unsafeDiscardStringContext m.build.drvPath}\n")
-      stub)}${lib.concatMapStrings (v: "${v.name} ${builtins.unsafeDiscardStringContext v.machine.build.drvPath}\n") without}EOF
-  '';
 
   machines-are-data = decided "machines-are-data" (lib.mapAttrsToList
     (name: m: "machine ${name} has ${toString m.extraModules} extraModules. Move them into a solution.")
@@ -145,6 +146,8 @@ fromSolutions // {
   services = decided "services" (import ./services.nix { inherit inputs lib; });
 
   dot-switch = import ./dot-switch.nix { inherit pkgs; };
+
+  flake-checks-tool = import ./flake-checks-tool.nix { inherit pkgs; };
 
   private-closure = import ./private-closure.nix { inherit dot pkgs; };
 

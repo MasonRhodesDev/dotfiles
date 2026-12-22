@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+SYSTEM = "x86_64-linux"
+MACHINE = "machine-"
+VARIANT = "-without-"
+OTHER = "other"
+GROUPS = {
+    "closure": {"private-closure"},
+    "secrets": {
+        "bitwarden-consumers", "credential-chain", "credential-delivery", "infisical-consumers",
+        "leak-scan", "no-secrets", "no-secrets-bitwarden", "secrets-audit", "session-secrets",
+    },
+    "system": {
+        "build-trust", "dot-switch", "github-runners", "nixos-docker-isolation", "root-apply",
+        "root-reloads", "services", "tailscale-join",
+    },
+}
+SHARED = (
+    ".github/workflows/flake-checks.yml",
+    "checks/default.nix",
+    "flake.lock",
+    "flake.nix",
+    "lib/",
+    "modules/darwin.nix",
+    "modules/home/",
+    "private-stub/identity.nix",
+    "tools/flake-checks",
+    "traits.nix",
+)
+
+
+def git(*args):
+    return subprocess.run(["git", *args], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def suites(flake):
+    listed = subprocess.run(
+        ["nix", "eval", "--json", f"{flake}#checks.{SYSTEM}", "--apply", "builtins.attrNames"],
+        check=True, stdout=subprocess.PIPE, text=True).stdout
+    machines, groups = {}, {}
+    for check in json.loads(listed):
+        if check.startswith(MACHINE):
+            machine = check.removeprefix(MACHINE).partition(VARIANT)[0]
+            machines.setdefault(machine, []).append(check)
+        else:
+            group = next((name for name, members in GROUPS.items() if check in members), OTHER)
+            groups.setdefault(group, []).append(check)
+    return machines, groups
+
+
+def derivation(flake, check):
+    result = subprocess.run(
+        ["nix", "eval", "--raw", f"{flake}#checks.{SYSTEM}.{check}.drvPath"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def changed_machines(root, machines, base, pool):
+    commit = git("merge-base", base, "HEAD")
+    shared = [path for path in git("diff", "--name-only", "--no-renames", commit).splitlines() if path.startswith(SHARED)]
+    if shared:
+        print(f"every machine: {', '.join(shared)} changed", file=sys.stderr)
+        return sorted(machines)
+
+    def differs(check):
+        head = derivation(root, check)
+        return head is None or head != derivation(f"git+file://{root}?rev={commit}", check)
+
+    checks = [(machine, check) for machine, members in machines.items() for check in members]
+    changed = {machine for (machine, _), differ in zip(checks, pool.map(differs, [check for _, check in checks])) if differ}
+    print(f"machines that differ from {commit[:12]}: {', '.join(sorted(changed)) or 'none'}", file=sys.stderr)
+    return sorted(changed)
+
+
+def build(root, check):
+    started = time.monotonic()
+    result = subprocess.run(
+        ["nix", "build", "--no-link", "--print-build-logs", f"{root}#checks.{SYSTEM}.{check}"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    passed = result.returncode == 0
+    print(f"{'PASS' if passed else 'FAIL'} {check} {time.monotonic() - started:.0f}s", flush=True)
+    if not passed:
+        print(result.stdout, flush=True)
+    return passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run the flake checks by machine or by group, each check in its own nix process.")
+    parser.add_argument("--jobs", type=int, default=1, help="nix processes at once (default 1)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    plan = commands.add_parser("plan", help="print the machines and groups to run, as JSON")
+    plan.add_argument("--base", help="list only the machines whose derivations differ from this revision")
+    run = commands.add_parser("run", help="build the checks of the named machines and groups")
+    run.add_argument("names", nargs="+", metavar="NAME")
+    args = parser.parse_args()
+
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    os.chdir(root)
+    machines, groups = suites(root)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        if args.command == "plan":
+            selected = changed_machines(root, machines, args.base, pool) if args.base else sorted(machines)
+            print(json.dumps({"machines": selected, "groups": sorted(groups)}))
+            return
+        known = machines | groups
+        unknown = [name for name in args.names if name not in known]
+        if unknown:
+            parser.error(f"no machine or group named {', '.join(unknown)}. Known: {', '.join(sorted(known))}")
+        checks = [check for name in args.names for check in known[name]]
+        if not all(list(pool.map(lambda check: build(root, check), checks))):
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
