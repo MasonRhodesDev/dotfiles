@@ -137,7 +137,7 @@ in
       [ "$status" = 0 ] && untouched || fail "the login unit leaves a T3 app that hosts its own server alone and does not fail"
       run takeover
       [ "$status" = 1 ] && untouched && kill -0 "$app" && grep -q "running agents or terminals" said || fail "takeover never quits a T3 app whose server runs agents or terminals"
-      ${pkgs.procps}/bin/pkill -P "$app"; kill "$app"
+      kill "$app" $(${pkgs.procps}/bin/ps -o pid= --ppid "$app")
 
       reset; rm -f "$userdata/server-runtime.json"; echo 0.1.10 > "$userdata/desktop-last-started-version"
       run converge
