@@ -10,7 +10,7 @@ let
     else throw "check ${name} failed:\n${lib.concatMapStrings (f: "  - ${f}\n") failures}";
 
   optional = {
-    private = [ "internalPanel" "dgpuPci" "softMixerNodes" "xwaylandPrimary" "infisical" "workMacServer" "packages" "bedrock" "buildHost" "networkZones" ];
+    private = [ "internalPanel" "dgpuPci" "softMixerNodes" "xwaylandPrimary" "infisical" "infisicalProjects" "workMacServer" "packages" "bedrock" "buildHost" "networkZones" ];
     identity = [ "work" "tailnets" "buildHosts" ];
   };
   without =
@@ -121,6 +121,8 @@ fromSolutions // {
   github-runners = import ./github-runners.nix { inherit lib pkgs stub; };
 
   infisical-consumers = import ./infisical-consumers.nix { inherit lib pkgs stub; };
+
+  infisical-projects = import ./infisical-projects.nix { inherit dot lib pkgs stub; };
 
   credential-chain = import ./credential-chain.nix { inherit lib pkgs stub evalHome; };
 

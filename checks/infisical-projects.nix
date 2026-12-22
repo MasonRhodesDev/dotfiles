@@ -1,0 +1,123 @@
+{ dot, lib, pkgs, stub }:
+let
+  identity = import ../private-stub/identity.nix;
+  laptop = import ../private-stub/machines/stub-work-laptop.nix;
+  macServer = import ../private-stub/machines/stub-work-mac-server.nix;
+  machine = name: entry: dot.machineFrom identity name name entry;
+  homeOf = m: if m.platform == "darwin" then m.configuration.config.home-manager.users.${m.user.name} else m.configuration.config;
+  installs = m: file: (homeOf m).home.file ? ".local/bin/${file}" && (homeOf m).home.file.".local/bin/${file}".enable;
+  warns = m: text: lib.any (lib.hasInfix text) (homeOf m).dotfiles.warnings;
+  inherit (macServer.private) nomad;
+  withPrivate = change: laptop // { private = laptop.private // { inherit nomad; } // change; };
+
+  remoteMac = machine "remote-dev-mac" (macServer // {
+    traits = { headless = false; form = "laptop"; profile = "personal"; secrets = "infisical"; uses = [ "remote-dev" "ios-dev" ]; };
+  });
+  linux = machine "linux" (withPrivate { });
+  typo = machine "nomad-without-its-project" (withPrivate { nomad = lib.recursiveUpdate nomad { token.project = "example-typo"; }; });
+  partial = machine "nomad-without-an-address" (withPrivate { nomad = removeAttrs nomad [ "address" ]; });
+  broken = machine "a-project-without-an-environment" (withPrivate {
+    infisicalProjects = laptop.private.infisicalProjects // { example-broken = { projectId = "example-broken-project"; }; };
+  });
+
+  holds = what: ok: lib.optional (!ok) what;
+  wrong =
+    lib.concatMap (m: holds "${m.name} has private.infisicalProjects and private.nomad, and lacks a command" (installs m "infisical-project" && installs m "nomad"))
+      [ linux stub.stub-work-mac-server remoteMac ]
+    ++ lib.concatMap (m: holds "${m.name} sets neither key and still gets a command" (!installs m "infisical-project" && !installs m "nomad"))
+      (lib.filter (m: !(m.private ? infisicalProjects)) (lib.attrValues stub))
+    ++ holds "without private.nomad there is no nomad, and infisical-project stays" (installs stub.stub-work-laptop "infisical-project" && !installs stub.stub-work-laptop "nomad")
+    ++ holds "a token project no alias defines gives a warning and no nomad" (!installs typo "nomad" && warns typo "example-typo")
+    ++ holds "a missing address gives a warning and no nomad" (!installs partial "nomad" && warns partial "sets no address")
+    ++ holds "an incomplete project gives a warning, and the others stay" (installs broken "infisical-project" && warns broken "example-broken sets no environment");
+
+  infisicalProject = (homeOf stub.stub-work-laptop).home.file.".local/bin/infisical-project".source;
+  wrapper = import ../solutions/dev/nomad/_wrapper.nix {
+    inherit lib pkgs nomad infisicalProject;
+    cli = pkgs.writeScriptBin "nomad" ''
+      #!${pkgs.runtimeShell} -p
+      printf '%s\n' "$@" > "$LOG/nomad-argv"
+      printf '%s\n' "''${NOMAD_TOKEN-unset}" "''${NOMAD_ADDR-unset}" "''${INFISICAL_TOKEN-unset}" > "$LOG/nomad-env"
+    '';
+  };
+in
+if wrong != [ ] then throw "check infisical-projects failed:\n${lib.concatMapStrings (w: "  - ${w}\n") wrong}"
+else pkgs.runCommand "check-infisical-projects" { } ''
+  set -u
+  fakes=$TMPDIR/fakes
+  log=$TMPDIR/log
+  scratch=$TMPDIR/scratch
+  mkdir -p "$fakes" "$scratch/.config/infisical"
+  printf '%s\n' INFISICAL_CLIENT_ID=fixture-id INFISICAL_CLIENT_SECRET=fixture-client-secret > "$scratch/.config/infisical/machine.env"
+  echo 'export NOMAD_TOKEN=fixture-session-token' > "$scratch/session-env.sh"
+
+  cat > "$fakes/infisical" <<'EOF'
+  #!${pkgs.runtimeShell}
+  echo "$*" >> "$LOG/infisical-argv"
+  if [ "$1" = login ]; then
+    [ "$INFISICAL_UNIVERSAL_AUTH_CLIENT_ID $INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET" = "fixture-id fixture-client-secret" ] || exit 1
+    echo fixture-access-token
+    exit
+  fi
+  [ "''${INFISICAL_TOKEN-}" = fixture-access-token ] || exit 1
+  case $ANSWER in
+    present) echo fixture-nomad-token ;;
+    absent) ;;
+    refused) echo fixture-partial-answer; exit 1 ;;
+  esac
+  EOF
+  chmod +x "$fakes/infisical"
+
+  failures=0
+  fail() { echo "FAIL $1"; echo "  said: $said"; for f in "$log"/*; do sed "s|^|  $(basename "$f"): |" "$f"; done; failures=$((failures + 1)); }
+  run() {
+    local answer=$1; shift
+    rm -rf "$log"; mkdir -p "$log"; : > "$log/infisical-argv"
+    said=$(env HOME="$scratch" LOG="$log" ANSWER="$answer" PATH="$fakes:${pkgs.coreutils}/bin" "$@" 2>&1) && status=0 || status=$?
+  }
+  asked() { tail -n 1 "$log/infisical-argv"; }
+  nomad_got() { [ "$(cat "$log/nomad-env" 2>/dev/null)" = "$(printf '%s\n' "$1" "$2" unset)" ]; }
+
+  run present ${wrapper} var get -namespace='*' 'a b'
+  [ "$status" = 0 ] && nomad_got fixture-nomad-token http://nomad.example.invalid:4646 || fail "nomad gets the token and the address in its environment"
+  [ "$(cat "$log/nomad-argv")" = "$(printf '%s\n' var get '-namespace=*' 'a b')" ] || fail "nomad gets its arguments unchanged"
+  [ "$(asked)" = "--projectId=example-shared-project --env=example-shared-env secrets get EXAMPLE_NOMAD_TOKEN --path=/example-tokens --plain --silent" ] \
+    || fail "the token is read from the named project, environment, path and key"
+  ! grep -q -e fixture-nomad-token -e fixture-access-token -e fixture-client-secret "$log/infisical-argv" "$log/nomad-argv" || fail "no secret is ever an argument"
+
+  run present NOMAD_TOKEN=fixture-own-token BASH_ENV="$scratch/session-env.sh" ${wrapper} status
+  nomad_got fixture-own-token http://nomad.example.invalid:4646 || fail "a set NOMAD_TOKEN is left alone, even when the session env file sets another"
+  [ ! -s "$log/infisical-argv" ] || fail "a set NOMAD_TOKEN means Infisical is never asked"
+
+  run present NOMAD_TOKEN= ${wrapper} status
+  nomad_got "" http://nomad.example.invalid:4646 && [ ! -s "$log/infisical-argv" ] || fail "an empty NOMAD_TOKEN runs nomad without a token"
+
+  run present NOMAD_ADDR=http://other.example.invalid:4646 ${wrapper} status
+  nomad_got fixture-nomad-token http://other.example.invalid:4646 || fail "a set NOMAD_ADDR is left alone"
+
+  for answer in absent refused; do
+    run $answer ${wrapper} status
+    [ "$status" = 3 ] && [ ! -e "$log/nomad-env" ] || fail "nomad does not run when the token is $answer"
+    case $said in *EXAMPLE_NOMAD_TOKEN*example-shared*) ;; *) fail "nomad says which secret it could not read when it is $answer" ;; esac
+    case $said in *fixture*) fail "a failed read prints nothing Infisical answered" ;; esac
+  done
+
+  run present ${infisicalProject} example-scoped run -- fixture-command --path=/theirs
+  [ "$status" = 0 ] && [ "$(asked)" = "--projectId=example-scoped-project --env=example-scoped-env --path=/example-scoped-path run -- fixture-command --path=/theirs" ] \
+    || fail "infisical-project adds the alias's project, environment and path"
+  run present ${infisicalProject} example-scoped run --path /mine -- fixture-command
+  [ "$(asked)" = "--projectId=example-scoped-project --env=example-scoped-env run --path /mine -- fixture-command" ] || fail "a path on the command line replaces the alias's path"
+
+  for args in "example-typo secrets" "example-shared" ""; do
+    run present ${infisicalProject} $args
+    [ "$status" = 2 ] && [ ! -s "$log/infisical-argv" ] || fail "infisical-project refuses '$args' before it logs in"
+    case $said in *example-scoped*example-shared*) ;; *) fail "infisical-project lists the aliases for '$args'" ;; esac
+  done
+
+  rm "$scratch/.config/infisical/machine.env"
+  run present ${infisicalProject} example-shared secrets
+  [ "$status" = 3 ] && [ ! -s "$log/infisical-argv" ] || fail "infisical-project without the machine identity exits 3"
+
+  [ "$failures" = 0 ]
+  touch $out
+''
