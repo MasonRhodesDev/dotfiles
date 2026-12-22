@@ -4,5 +4,5 @@
   user = { name = "alex"; home = "/home/alex"; };
   private.xwaylandPrimary = "EXAMPLE-MONITOR";
   private.softMixerNodes = [ "~alsa_output.usb-Example_Headset.*" ];
-  private.ssh."example-nas" = { HostName = "nas.example.invalid"; User = "games"; IdentityFile = "~/.ssh/games"; IdentitiesOnly = true; };
+  private.ssh."example-nas" = { HostName = "nas-2.example.invalid"; User = "games"; IdentityFile = "~/.ssh/games"; IdentitiesOnly = true; };
 }
