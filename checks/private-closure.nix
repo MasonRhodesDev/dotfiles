@@ -3,7 +3,12 @@ let
   inherit (dot) lib;
   source = builtins.path { path = ../private-stub; name = "private-source"; };
   machines = dot.machinesFrom source;
-  generation = machines.stub-work-laptop;
+  laptop = import (source + "/machines/stub-work-laptop.nix");
+  withoutSourceBuilds = laptop // {
+    exclude = laptop.exclude or [ ] ++ [ "terraform" ];
+    private = removeAttrs laptop.private [ "nomad" ];
+  };
+  generation = dot.machineFrom (import (source + "/identity.nix")) "stub-work-laptop" "machines/stub-work-laptop.nix" withoutSourceBuilds;
   copied = {
     stub-work-laptop = pkgs.closureInfo { rootPaths = [ generation.build ]; };
   } // lib.genAttrs [ "stub-thin-mac" "stub-work-mac-server" ] (name: pkgs.runCommand "derivation-closure-${name}" { } ''
