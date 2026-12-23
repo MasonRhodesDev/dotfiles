@@ -2,6 +2,7 @@
 let
   laptop = stub.stub-work-laptop.configuration.config;
   slack = laptop.home.file.".local/bin/slack-mcp".source;
+  dropIn = laptop.home.file.".bashrc.d/zz-dotfiles-env.bashrc".source;
 
   fixture = (evalHome {
     modules = [
@@ -179,6 +180,36 @@ pkgs.runCommand "check-credential-delivery" { } ''
   has "__DOTFILES_KEYS='NODE_AUTH_TOKEN PROJECT_KEY'" "the key list names every exported key, and PATH and not-a-name are dropped"
   grep -qx 'systemctl --user import-environment NODE_AUTH_TOKEN PROJECT_KEY' "$log/argv" || fail "on a Linux desktop the keys reach the user session by name"
   [ "$(sort -u "$log/imported" 2>/dev/null)" = "$(printf '%s\n' 'NODE_AUTH_TOKEN carried' 'PROJECT_KEY carried')" ] || fail "systemctl import-environment finds each value in its own environment"
+
+  echo '. ${dropIn}' > "$scratch/.bash_profile"
+  printf '%s\n' 'env > "$1"' ': "still $((40 + 2))"' > "$TMPDIR/once"
+  { echo 'set -x; . "$BASH_ENV"'; cat "$TMPDIR/once"; } > "$TMPDIR/again"
+  sources() {
+    want=$1
+    shift
+    rm -f "$log/env"
+    said=$(cd "$scratch" && env -i HOME="$scratch" PATH="${pkgs.coreutils}/bin" BASH_ENV="$envsh" "$@" "$log/env" 2>&1 < /dev/null) && status=0 || status=$?
+    shown="''${*##*/} with the session file"
+    [ "$status" = 0 ] || fail "$shown: exits 0, not $status"
+    case $said in *"$sentinel"*) fail "$shown: no value reaches the output" ;; esac
+    grep -qx "PROJECT_KEY=project-$sentinel" "$log/env" && grep -qx "NODE_AUTH_TOKEN=derived-$sentinel" "$log/env" || fail "$shown: every variable is set"
+    ! grep -q '^__dotfiles' "$log/env" || fail "$shown: no helper variable is left behind"
+    seen=
+    case $said in *'+ : '*'still 42'*) seen=x ;; esac
+    case $said in *'still $((40 + 2))'*) seen=v$seen ;; esac
+    [ "$seen" = "$want" ] || fail "$shown: the script is traced with '$want' afterwards, not '$seen'"
+  }
+  bash=${pkgs.bash}/bin/bash
+  sources "" "$bash" "$TMPDIR/once"
+  [ -z "$said" ] || fail "an untraced script prints nothing extra"
+  sources "" "$bash" -aeu "$TMPDIR/once"
+  sources x "$bash" -x "$TMPDIR/once"
+  sources x "$bash" -eux "$TMPDIR/once"
+  sources v "$bash" -v "$TMPDIR/once"
+  sources vx "$bash" -xv "$TMPDIR/once"
+  sources x "$bash" -lx "$TMPDIR/once"
+  sources x env SHELLOPTS=xtrace "$bash" "$TMPDIR/once"
+  sources x "$bash" "$TMPDIR/again"
 
   home github/packages-token=stored
   touch "$TMPDIR/fake/gh-login"
