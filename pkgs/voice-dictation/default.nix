@@ -1,4 +1,4 @@
-{ lib, rustPlatform, fetchzip }:
+{ lib, rustPlatform, fetchzip, pkg-config, oniguruma }:
 
 rustPlatform.buildRustPackage rec {
   pname = "voice-dictation";
@@ -18,7 +18,8 @@ rustPlatform.buildRustPackage rec {
     };
   };
 
-  nativeBuildInputs = [ rustPlatform.bindgenHook ];
+  nativeBuildInputs = [ rustPlatform.bindgenHook pkg-config ];
+  buildInputs = [ oniguruma ];
 
   doCheck = false;
 
