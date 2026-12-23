@@ -5,6 +5,7 @@ let
 in
 {
   imports = [
+    ./build-trust.nix
     ./openssh.nix
     ./tailscale.nix
     ./rootless-docker.nix

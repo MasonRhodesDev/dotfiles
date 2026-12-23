@@ -1,9 +1,6 @@
 { lib, pkgs, machine, identity, ... }:
 let
-  publicKey = name: key:
-    if builtins.match "[A-Za-z0-9._-]+:[A-Za-z0-9+/]{43}=" key != null then key
-    else throw "identity.buildHosts.${name} is not a Nix public key in the form nix key convert-secret-to-public prints (name:base64)";
-  keys = lib.mapAttrs publicKey (identity.buildHosts or { });
+  keys = import ../build-host-keys.nix { inherit lib identity; };
   signs = keys ? ${machine.name or ""};
   trusts = keys != { } && (signs || (machine.private.buildHost or null) != null);
   restart = "systemctl try-restart nix-daemon.service";

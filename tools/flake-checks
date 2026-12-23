@@ -18,7 +18,7 @@ GROUPS = {
         "leak-scan", "no-secrets", "no-secrets-bitwarden", "secrets-audit", "session-secrets",
     },
     "system": {
-        "build-trust", "dot-switch", "github-runners", "nixos-docker-isolation", "root-apply",
+        "build-trust", "dot-switch", "github-runners", "nixos-build-trust", "nixos-docker-isolation", "root-apply",
         "root-reloads", "services", "tailscale-join",
     },
 }

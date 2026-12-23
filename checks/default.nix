@@ -143,6 +143,8 @@ fromSolutions // machineChecks // {
 
   build-trust = import ./build-trust.nix { inherit lib pkgs stub evalHome; };
 
+  nixos-build-trust = decided "nixos-build-trust" (import ./nixos-build-trust.nix { inherit dot lib; });
+
   home-guards = decided "home-guards" (import ./home-guards.nix { inherit dot evalHome; });
 
   services = decided "services" (import ./services.nix { inherit inputs lib; });

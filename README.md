@@ -134,6 +134,16 @@ nixos-rebuild switch --flake <flake>#<name> --target-host root@<host>
 
 The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups and 700 homes. Rootless Docker is per user: `ciUser.rootlessDocker` (on by default) and `owner.rootlessDocker` (off by default) each start a daemon with its own socket and data. There is no docker group and no root Docker, so neither user can reach the other's containers.
 
+### Builds from another machine
+
+`trustedBuildHosts` lets the machine accept store paths that another of your machines built and signed, so it can copy them instead of compiling:
+
+```nix
+dotfiles.nixos.trustedBuildHosts = [ "<name in identity.buildHosts>" ];
+```
+
+It is empty by default. The signing key of a listed host is as powerful as root on this machine.
+
 ### GitHub Actions runners
 
 `ciUser.githubRunners.runners` runs GitHub Actions runners as the CI user in the CI user's rootless Docker. Each entry is one registration target, an organization or a repository:
