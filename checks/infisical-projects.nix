@@ -69,6 +69,9 @@ else pkgs.runCommand "check-infisical-projects" { } ''
   case $ANSWER in
     present) echo fixture-nomad-token ;;
     absent) ;;
+    blank) echo ;;
+    absent-refused) exit 1 ;;
+    multiline) printf 'fixture-first\n\nfixture-last\n\n' ;;
     refused) echo fixture-partial-answer; exit 1 ;;
   esac
   EOF
@@ -120,6 +123,55 @@ else pkgs.runCommand "check-infisical-projects" { } ''
 
   run present BASH_ENV="$scratch/session-env.sh" ${infisicalProject} example-shared secrets
   [ "$status" = 0 ] && [ ! -e "$log/sourced-session-env" ] || fail "neither infisical-project nor its login sources BASH_ENV"
+
+  fetch() {
+    local answer=$1; shift
+    run "$answer" ${pkgs.runtimeShell} -c '"$@" > "$LOG/stdout" 2> "$LOG/stderr"' fetch ${infisicalProject} example-shared "$@"
+  }
+  got() { [ "$status" = "$1" ] && printf "$2" | cmp -s - "$log/stdout" && [ "$(cat "$log/stderr")" = "$3" ]; }
+  nothing="infisical-project: EXAMPLE_KEY is missing or empty"
+
+  fetch present secrets get EXAMPLE_KEY --plain --silent
+  got 0 'fixture-nomad-token\n' "" || fail "an existing name prints its value and nothing else"
+  [ "$(asked)" = "--projectId=example-shared-project --env=example-shared-env secrets get EXAMPLE_KEY --plain --silent" ] || fail "a fetch passes its arguments on unchanged"
+  fetch multiline secrets get EXAMPLE_KEY --plain
+  got 0 'fixture-first\n\nfixture-last\n\n' "" || fail "a value of several lines keeps every byte"
+  fetch refused secrets get EXAMPLE_KEY --plain
+  got 1 'fixture-partial-answer\n' "" || fail "an answer with a failure keeps its output and exit code"
+
+  while read -r args; do
+    fetch absent $args
+    got 1 "" "$nothing" || fail "'$args' fails and names the secret when the CLI exits 0 with no output"
+    fetch absent-refused $args
+    got 1 "" "$nothing" || fail "'$args' fails and names the secret when the CLI exits 1 with no output"
+  done <<'EOF'
+  secrets get EXAMPLE_KEY --plain --silent
+  secrets get --plain EXAMPLE_KEY
+  secrets get --plain=true --path /theirs EXAMPLE_KEY
+  secrets get --token fixture-value --plain EXAMPLE_KEY
+  --silent secrets --env theirs get --plain EXAMPLE_KEY
+  secrets-manager secrets get EXAMPLE_KEY --plain
+  sm secrets get EXAMPLE_KEY --plain
+  EOF
+  fetch blank secrets get EXAMPLE_KEY --plain
+  got 1 '\n' "$nothing" || fail "an existing secret with an empty value fails"
+
+  while read -r args; do
+    fetch absent $args
+    got 0 "" "" || fail "'$args' with no output still exits 0"
+  done <<'EOF'
+  secrets
+  secrets get --plain
+  secrets get EXAMPLE_KEY
+  secrets delete EXAMPLE_KEY --plain
+  secrets folders get EXAMPLE_KEY --plain
+  export --format=json
+  EOF
+
+  run absent ${pkgs.runtimeShell} -c '( KEY=$("$@") && export KEY && fixture-command )' fetch ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
+  [ "$status" = 1 ] && [ ! -e "$log/child-argv" ] || fail "a command after && does not run when the secret is missing"
+  run present ${pkgs.runtimeShell} -c '( KEY=$("$@") && export KEY && fixture-command )' fetch ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
+  [ "$status" = 0 ] && [ -e "$log/child-argv" ] || fail "a command after && runs when the secret exists"
 
   child_ran() { [ "$status" = 0 ] && [ "$(cat "$log/child-argv" 2>/dev/null)" = "$1" ] && [ "$(cat "$log/child-has")" = FIXTURE_SECRET ]; }
 

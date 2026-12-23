@@ -33,7 +33,7 @@ in
 
   command = pkgs.writeScript "infisical-project" ''
     #!${pkgs.runtimeShell} -p
-    set -u
+    set -u +x
     fail() { echo "infisical-project: $*" >&2; exit 2; }
 
     [ $# -ge 2 ] || fail ${lib.escapeShellArg "usage: infisical-project ALIAS INFISICAL_ARG... (aliases: ${known})"}
@@ -44,6 +44,22 @@ in
     shift
 
     refuse() { fail "run takes only --options, with each value after =, then -- COMMAND ARG... (COMMAND cannot start with - or contain =)"; }
+    names=()
+    find_plain_get_names() {
+      local words=() plain=
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --plain | --plain=true) plain=1 ;;
+          --path | --projectId | --token | --domain | --env | --output | --tags | --org | --profile | --log-destination | --log-format | --log-level | -[olt])
+            [ $# -lt 2 ] || shift ;;
+          -*) ;;
+          *) words+=("$1") ;;
+        esac
+        shift
+      done
+      case ''${words[0]-} in secrets-manager | sm) words=("''${words[@]:1}") ;; esac
+      [ -z "$plain" ] || [ "''${words[*]:0:2}" != "secrets get" ] || names=("''${words[@]:2}")
+    }
     subcommand=()
     case $1 in
       run) subcommand=(run) ;;
@@ -63,6 +79,7 @@ in
           --path | --path=*) path= ;;
         esac
       done
+      find_plain_get_names "$@"
     else
       shift ''${#subcommand[@]}
       options=()
@@ -90,6 +107,17 @@ in
 
     INFISICAL_TOKEN=$(${infisical.login}) || exit
     export INFISICAL_TOKEN
+    if [ ''${#names[@]} -gt 0 ]; then
+      answer=$(infisical "''${scope[@]}" ''${path:+"--path=$path"} "$@"; status=$?; echo .; exit "$status")
+      status=$?
+      answer=''${answer%.}
+      printf %s "$answer"
+      if [ -z "''${answer//$'\n'/}" ]; then
+        echo "infisical-project: ''${names[*]} is missing or empty" >&2
+        [ "$status" != 0 ] || status=1
+      fi
+      exit "$status"
+    fi
     exec infisical "''${scope[@]}" ''${path:+"--path=$path"} "$@"
   '';
 }
