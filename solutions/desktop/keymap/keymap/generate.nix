@@ -1,4 +1,4 @@
-{ lib, contributed ? "", aerospace ? "/opt/homebrew/bin/aerospace", path ? "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" }:
+{ lib, contributed ? "", path ? "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" }:
 let
   contributedBind = line:
     let
@@ -20,7 +20,6 @@ let
     let parts = lib.splitString " + " chord; in
     { mods = lib.init parts; key = lib.last parts; };
 
-  aerospaceKey = lib.toLower;
   remapKey = key: { minus = "-"; equal = "="; slash = "/"; }.${key} or (lib.toLower key);
   remapMods = mods: lib.sort lib.lessThan (map lib.toLower (lib.remove "SUPER" mods));
 
@@ -39,14 +38,15 @@ let
     { HIDKeyboardModifierMappingSrc = keyboardUsage "capslock"; HIDKeyboardModifierMappingDst = keyboardUsage "leftshift"; }
   ];
 
-  viaSuper = b: b ? aerospace && lib.elem "SUPER" (parse b.hypr).mods;
-  wm = lib.filter (b: b ? aerospace) keymap;
+  viaSuper = b: lib.elem "SUPER" (parse b.hypr).mods;
+  bound = lib.filter (b: b ? does) keymap;
+  taken = lib.filter viaSuper bound;
+  direct = lib.filter (b: !viaSuper b) bound;
   onAppleKey = lib.filter (b: b ? mac && b.mac ? run) keymap;
   fnRule = b:
     let p = parse b.mac.chord; in
     { key = appleKeys.${p.key}.name or (remapKey p.key); mods = lib.sort lib.lessThan (map lib.toLower p.mods); };
-  onRelease = b: lib.optionalAttrs (b.mac ? release) { release = [ "/bin/bash" "-c" b.mac.release ]; };
-  taken = lib.filter viaSuper wm;
+  onRelease = b: lib.optionalAttrs (b.mac ? release) { release = shellCommand b.mac.release; };
 
   terminals = [
     "net.kovidgoyal.kitty"
@@ -56,29 +56,22 @@ let
     "com.mitchellh.ghostty"
   ];
 
-  actionOf = b:
-    if lib.hasPrefix "exec-and-forget " b.aerospace then
-      { run = [ "/bin/bash" "-c" (lib.removePrefix "exec-and-forget " b.aerospace) ]; }
-    else
-      { run = [ aerospace ] ++ lib.splitString " " b.aerospace; };
+  shellCommand = command: [ "/bin/bash" "-c" command ];
+  actionOf = b: if b.does ? run then { run = shellCommand b.does.run; } else b.does;
+  chordRule = b: let p = parse b.hypr; in
+    { key = remapKey p.key; mods = remapMods p.mods; desc = "${b.desc} (${b.hypr})"; } // actionOf b;
 
   remap = {
     inherit path terminals;
     ctrlToCmd = "abcdefghijklmnopqrstuvwxyz";
-    super = map
-      (b: let p = parse b.hypr; in { key = remapKey p.key; mods = remapMods p.mods; desc = "${b.desc} (${b.hypr})"; } // actionOf b)
-      taken;
-    fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; run = [ "/bin/bash" "-c" b.mac.run ]; } // onRelease b) onAppleKey;
+    super = map chordRule taken;
+    fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; run = shellCommand b.mac.run; } // onRelease b) onAppleKey
+      ++ map chordRule direct;
     appleKeys = {
       keyCodes = lib.listToAttrs (map (k: lib.nameValuePair (toString k.keyCode) k.name) (lib.filter (k: k ? keyCode) (lib.attrValues appleKeys)));
       systemKeys = lib.listToAttrs (map (k: lib.nameValuePair k.systemKey k.name) (lib.filter (k: k ? systemKey) (lib.attrValues appleKeys)));
     };
   };
-
-  aerospaceBindings = lib.listToAttrs (map
-    (b: let p = parse b.hypr; in
-      lib.nameValuePair (lib.concatStringsSep "-" (map lib.toLower p.mods ++ [ (aerospaceKey p.key) ])) b.aerospace)
-    (lib.filter (b: !viaSuper b) wm));
 
   usual = {
     "Cmd+Q" = "Quit app";
@@ -111,7 +104,7 @@ let
     "Cmd+W" = "Close window or tab";
     "Cmd+H" = "Hide app";
     "Cmd+Tab" = "App switcher";
-    "Cmd+Space" = "Spotlight. macos-defaults turns that off, and Raycast's hotkey takes it";
+    "Cmd+Space" = "Spotlight";
     "Cmd+`" = "Next window of the app";
     "Cmd+N" = "New window";
     "Cmd+P" = "Print";
@@ -131,6 +124,7 @@ let
       keyName = {
         slash = "/"; minus = "-"; equal = "="; space = "Space";
         left = "Left"; right = "Right"; up = "Up"; down = "Down";
+        "mouse:272" = "left drag"; "mouse:273" = "right drag"; mouse_down = "scroll down"; mouse_up = "scroll up";
       }.${p.key} or (if builtins.match "[a-z]" p.key != null then lib.toUpper p.key else p.key);
     in
     lib.concatStringsSep "+" (map (m: modName.${m}) (lib.filter (m: lib.elem m p.mods) order) ++ [ keyName ]);
@@ -149,6 +143,7 @@ let
   onMac = b:
     if b ? unsupported then "not on macOS: ${b.unsupported}"
     else if b ? mac && !(b ? hypr || b ? linux) then (if b.mac ? does then "left to macOS: ${b.mac.does}" else "macOS only")
+    else if b ? onMac then b.onMac
     else if b ? mac then pretty b.mac.chord + lib.optionalString (appleKeys ? ${(parse b.mac.chord).key}) ", the ${appleKeys.${(parse b.mac.chord).key}.label} key"
     else "";
   row = b: "| ${pretty (b.hypr or b.linux or b.mac.chord)} | ${action b} | ${onMac b} |";
@@ -166,9 +161,7 @@ let
     | --- | --- | --- | --- |
     ${lib.concatMapStrings
       (b: "| ${physical b} | ${usual.${physical b} or "nothing common"} | ${action b} | ${original b} |\n")
-      (lib.filter (b: usual ? ${physical b}) taken)}
-    The keymap also takes ${lib.concatStringsSep ", " (lib.filter (c: !(usual ? ${c})) takenChords)}, which no common app uses.
-
+      taken}
     ## Left alone
 
     | Chord | Does |
@@ -177,44 +170,31 @@ let
       (lib.filter (c: !(lib.elem c takenChords)) (lib.attrNames usual))}
     ## Ctrl outside terminals
 
-    Ctrl+letter and Ctrl+Shift+letter become Cmd+letter in every app but the terminals above, so the Cocoa text keys (Ctrl+A, Ctrl+E, Ctrl+K and the rest) only work in terminals. Ctrl with Opt or Cmd is left alone, so Ctrl+Cmd+Q still locks the screen.
+    Ctrl+letter and Ctrl+Shift+letter become Cmd+letter in every app but the terminals above, so the Cocoa text keys (Ctrl+A, Ctrl+E, Ctrl+K and the rest) only work in terminals. Ctrl with Opt, Cmd or Fn is left alone, so Ctrl+Cmd+Q still locks the screen and Fn+Ctrl+F still fills it.
 
-    AeroSpace binds these directly, so no app receives them:
+    Hammerspoon also catches these everywhere, so no app receives them:
 
-    ${lib.concatMapStrings (b: "- ${pretty b.hypr}: ${action b}\n")
-      (lib.filter (b: !viaSuper b) wm)}'';
+    ${lib.concatMapStrings (b: "- ${pretty b.hypr}: ${action b}\n") direct}
+    ## Desktops
 
-  problems =
-    lib.concatMap
-      (b: lib.optional (aerospaceBindings.${lib.concatStringsSep "-" (map lib.toLower (parse b.hypr).mods ++ [ (aerospaceKey (parse b.hypr).key) ])} or null != b.aerospace)
-        "${b.hypr}: AeroSpace does not bind it directly")
-      (lib.filter (b: !viaSuper b) wm)
-    ++ map (name: "AeroSpace binds ${name}, which Ctrl+${lib.last (lib.splitString "-" name)} produces in GUI apps")
-      (lib.filter (name: builtins.match "cmd(-shift)?-[a-z]" name != null) (lib.attrNames aerospaceBindings));
+    Cmd+1 to Cmd+9 go to a desktop that exists. Add desktops with the plus button in Mission Control. A desktop key with no desktop behind it does nothing.
+    '';
 
   fnCase = b:
     let rule = fnRule b; in
-    { name = b.mac.chord; key = (parse b.mac.chord).key; cmd = lib.elem "cmd" rule.mods; shift = lib.elem "shift" rule.mods; ctrl = lib.elem "ctrl" rule.mods; alt = lib.elem "alt" rule.mods; arg = [ "/bin/bash" "-c" b.mac.run ]; } // onRelease b;
+    { name = b.mac.chord; key = (parse b.mac.chord).key; cmd = lib.elem "cmd" rule.mods; shift = lib.elem "shift" rule.mods; ctrl = lib.elem "ctrl" rule.mods; alt = lib.elem "alt" rule.mods; what = "run"; arg = shellCommand b.mac.run; } // onRelease b;
 
-  cases.fn = map fnCase onAppleKey;
+  chordCase = b:
+    let rule = chordRule b; what = lib.head (lib.attrNames b.does); in
+    { name = b.hypr; inherit (rule) key; inherit what; arg = rule.${what}; }
+    // lib.genAttrs [ "cmd" "ctrl" "alt" "shift" ] (mod: lib.elem mod rule.mods);
+
+  cases.fn = map fnCase onAppleKey ++ map chordCase direct;
   cases.userKeyMapping = userKeyMapping;
-  cases.super = map
-    (b:
-      let p = parse b.hypr; mods = remapMods p.mods; in
-      {
-        name = b.hypr;
-        key = remapKey p.key;
-        ctrl = lib.elem "ctrl" mods;
-        alt = lib.elem "alt" mods;
-        shift = lib.elem "shift" mods;
-        arg =
-          if lib.hasPrefix "exec-and-forget " b.aerospace then [ "/bin/bash" "-c" (lib.removePrefix "exec-and-forget " b.aerospace) ]
-          else [ aerospace ] ++ lib.splitString " " b.aerospace;
-      })
-    taken;
+  cases.super = map chordCase taken;
 in
 {
-  inherit aerospaceBindings remap cheatsheet problems cases userKeyMapping;
+  inherit remap cheatsheet cases userKeyMapping;
 
   hyprLines = lib.concatMapStrings (b: "${b.hypr}\t${b.desc}\n") (lib.filter (b: b ? hypr) keymap);
 }

@@ -2,7 +2,7 @@
   name = "Slack";
   description = "Slack at login, desktop entry, and notify plugins for swaync where the notifications solution is.";
   platforms = [ "linux" "darwin" ];
-  requires = [ "window-manager" "keyring@linux" ];
+  requires = [ "window-manager@linux" "keyring@linux" ];
 
   linux.home = { lib, machine, ... }: lib.mkMerge [
     {

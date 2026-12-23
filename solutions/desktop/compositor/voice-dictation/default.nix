@@ -7,7 +7,7 @@ in
   name = "Voice dictation";
   description = "Local speech to text (the voice-dictation app: Parakeet through ONNX Runtime) that types into the focused app. Linux: the hypr-DE preset's daemon runs idle-prioritised at login, logs warnings only, and Ctrl+Alt+Shift+V toggles it; it types with wtype from a layer-shell overlay. macOS: a launchd agent (${label}) runs the daemon with onnxruntime from nixpkgs, relaunches it after a crash or Restart Daemon and leaves it stopped after Quit; activation downloads the model; holding F5, the dictation key, records and releasing it types, and Ctrl+Alt+Shift+V toggles; dot switch asks for Microphone, Accessibility and Automation.";
   platforms = [ "linux" "darwin" ];
-  requires = [ "window-manager" ];
+  requires = [ "window-manager@linux" ];
 
   linux.home = { ... }: {
     dotfiles.fragments."hypr/local.lua" = ''

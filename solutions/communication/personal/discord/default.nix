@@ -2,7 +2,7 @@
   name = "Discord";
   description = "Discord. Linux: Wayland flags, started with the session. darwin: the cask.";
   platforms = [ "linux" "darwin" ];
-  requires = [ "window-manager" ];
+  requires = [ "window-manager@linux" ];
 
   linux.home = { lib, ... }: {
     xdg.configFile."discord-flags.conf".source = ./discord-flags.conf;

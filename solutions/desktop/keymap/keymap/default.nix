@@ -1,8 +1,8 @@
 {
   name = "Keymap";
-  description = "keymap.nix feeds AeroSpace binds, the Hammerspoon remapper and the cheatsheet, and a flake check compares it with Hyprland. darwin: Hammerspoon runs the Super binds on the left Cmd key, turns Linux-style Ctrl shortcuts into Cmd outside terminals, and runs the binds on the Apple keys of the function row (screenshot and recording on Mission Control, Raycast on Spotlight, keyboard backlight on Cmd with the brightness keys) and the Mac binds other solutions add through the keymap/mac fragment, any of which can run a second command when its key is released; a login agent makes Caps Lock a Shift key with hidutil.";
+  description = "keymap.nix feeds the Hammerspoon remapper and the cheatsheet, and a flake check compares it with Hyprland. darwin: Hammerspoon runs the Super binds on the left Cmd key (focus and tile windows, fill the screen, go to a desktop, quit the app, open Spotlight), moves and resizes windows with left Cmd and the mouse, turns Linux-style Ctrl shortcuts into Cmd outside terminals, and runs the binds on the Apple keys of the function row (screenshot and recording on Mission Control, keyboard backlight on Cmd with the brightness keys) and the Mac binds other solutions add through the keymap/mac fragment, any of which can run a second command when its key is released; a login agent makes Caps Lock a Shift key with hidutil. Going to a desktop needs the shortcuts macos-defaults sets.";
   platforms = [ "linux" "darwin" ];
-  requires = [ "window-manager" ];
+  requires = [ "window-manager@linux" "macos-defaults@darwin" ];
   fragments = [ "keymap/mac" ];
 
   darwin.home = { config, lib, osConfig, ... }:
@@ -10,15 +10,15 @@
       generated = import ./generate.nix {
         inherit lib;
         contributed = config.dotfiles.fragments."keymap/mac" or "";
-        aerospace = "${osConfig.homebrew.prefix}/bin/aerospace";
         path = "${osConfig.homebrew.prefix}/bin:${config.home.profileDirectory}/bin:/usr/bin:/bin:/usr/sbin:/sbin";
       };
     in
     {
-      programs.aerospace.settings.mode.main.binding = generated.aerospaceBindings;
-
       home.file.".hammerspoon/init.lua".source = ./init.lua;
       home.file.".hammerspoon/remap.lua".source = ./remap.lua;
+      home.file.".hammerspoon/windows.lua".source = ./windows.lua;
+      home.file.".hammerspoon/actions.lua".source = ./actions.lua;
+      home.file.".hammerspoon/drag.lua".source = ./drag.lua;
       home.file.".hammerspoon/keymap.json".text = builtins.toJSON generated.remap;
       home.file.".hammerspoon/keyboard-backlight.js".source = ./keyboard-backlight.js;
 
@@ -60,11 +60,6 @@
   };
 
   checks = { pkgs, inputs, lib }: {
-    keymap-chords =
-      let problems = (import ./generate.nix { inherit lib; }).problems; in
-      if problems == [ ] then pkgs.runCommand "keymap-chords" { } "touch $out"
-      else throw "check keymap-chords failed:\n${lib.concatMapStrings (p: "  - ${p}\n") problems}";
-
     keymap-remap =
       let
         generated = import ./generate.nix {
@@ -88,10 +83,13 @@
         done
         mkdir run
         cp ${./remap.lua} run/remap.lua
+        cp ${./windows.lua} run/windows.lua
+        cp ${./actions.lua} run/actions.lua
         cp "$configPath" run/config.lua
         cp "$casesPath" run/cases.lua
         lua ${./remap-test.lua} run | tee $out
-        luac -p ${./init.lua}
+        lua ${./windows-test.lua} run | tee -a $out
+        luac -p ${./init.lua} ${./drag.lua}
       '';
 
     keymap-parity = pkgs.runCommand "keymap-parity"
