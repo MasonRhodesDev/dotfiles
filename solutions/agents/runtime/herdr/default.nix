@@ -9,7 +9,7 @@ let
 in
 {
   name = "herdr";
-  description = "Terminal workspace server for coding agents, with a node on its PATH for its plugins on Linux and the memory cap the machine entry states. darwin installs it from Homebrew.";
+  description = "Terminal workspace server for coding agents, with a node from nixpkgs on its PATH for its plugins, and the memory cap the machine entry states. darwin installs it from Homebrew.";
   platforms = [ "linux" "darwin" ];
 
   home = { pkgs, config, lib, machine, ... }:
@@ -21,7 +21,7 @@ in
       dotfiles.services.herdr = {
         description = "Persistent terminal workspace server for coding agents";
         command = [ "${herdr}" "server" ];
-        extraPath = [ "${config.home.homeDirectory}/.npm-global/bin" ];
+        extraPath = [ "${pkgs.nodejs}/bin" "${config.home.homeDirectory}/.npm-global/bin" ];
         systemd = {
           Unit = {
             After = [ "graphical-session.target" ];
@@ -47,8 +47,7 @@ in
       '');
     };
 
-  linux.home = { lib, pkgs, machine, ... }: {
-    dotfiles.services.herdr.extraPath = [ "${pkgs.nodejs}/bin" ];
+  linux.home = { lib, machine, ... }: {
     xdg.configFile."systemd/user/herdr.service.d/memory.conf" = lib.mkIf (machine.private ? herdrMemoryMax) {
       text = "[Service]\nMemoryMax=${machine.private.herdrMemoryMax}\n";
     };

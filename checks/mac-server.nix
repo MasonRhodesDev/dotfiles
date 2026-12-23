@@ -58,6 +58,9 @@ expect "the headless Mac server gets no cask" (gui server).casks [ ]
 ++ holds "herdr comes from Homebrew on the Mac server" (lib.elem "herdr" (map (b: b.name or b) (system server).homebrew.brews))
 ++ expect "the same Mac with a GUI starts no service daemon" (lib.attrNames (daemons serverWithGui)) [ ]
 ++ holds "the same Mac with a GUI gets the Tailscale app" (lib.elem "tailscale-app" (gui serverWithGui).casks)
+++ holds "the same Mac with a GUI gets Orca from its tap and the T3 Code app" (lib.all (cask: lib.elem cask (gui serverWithGui).casks) [ "stablyai/orca/orca" "t3-code" ])
+++ expect "Homebrew uninstalls what no solution declares, and leaves app data" (system server).homebrew.onActivation.cleanup "uninstall"
+++ holds "herdr gets node from nixpkgs on a Mac too" (lib.hasInfix "-nodejs-" (daemons server).herdr.serviceConfig.EnvironmentVariables.PATH)
 ++ holds "the same Mac with a GUI leaves T3 to t3 up" (!((home serverWithGui).dotfiles.services ? t3code))
 ++ expect "the Mac server takes its authorized keys from the private entry" (sshd server).keys [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEexampleEXAMPLEexampleEXAMPLEexample0 stub-key" ]
 ++ expect "with a key, the Mac server refuses passwords" (sshd server).extraConfig "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
