@@ -15,6 +15,7 @@ function M.new(windows, actions, held, ignore)
 
   local function finish()
     gesture.release()
+    if current and current.job then current.job.done = true end
     current = nil
     if drag.motion then drag.motion:stop() end
   end
@@ -79,7 +80,7 @@ function M.new(windows, actions, held, ignore)
   local function release(event)
     local was, mode, down, job = gesture.release(), current.mode, current.down, current.job
     if was == "drag" and mode == "resize" then
-      job.point, job.done = event:location(), true
+      job.point = event:location()
       finish()
       return true
     end
@@ -91,7 +92,6 @@ function M.new(windows, actions, held, ignore)
 
   local function lost(event)
     local mode, button = current.mode, current.button
-    if current.job then current.job.done = true end
     finish()
     if mode == "move" or mode == "plain" then
       local up = button == "left" and types.leftMouseUp or types.rightMouseUp
