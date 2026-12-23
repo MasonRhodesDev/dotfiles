@@ -16,6 +16,8 @@ import json, os, sys
 home = os.environ["HOME"]
 with open(home + "/argv", "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
+if os.path.exists(home + "/systemctl-fails"):
+    sys.exit(1)
 user, verb, *names = sys.argv[1:]
 with open(home + "/manager") as f:
     held = json.load(f)
@@ -84,6 +86,14 @@ class Session:
         script = 'set -eu\nrun() { "$@"; }\nwarnEcho() { echo "$@"; }\n' + self.setup["activation"]
         return subprocess.run(["bash", "-c", script], env=self.env, stdout=self.said, stderr=self.said, timeout=30).returncode
 
+    def warned(self):
+        self.said.seek(0)
+        return "session env: the synced names may still be in the systemd user session" in self.said.read()
+
+    def systemctl_fails(self, fails):
+        marker = os.path.join(self.home, "systemctl-fails")
+        open(marker, "w").close() if fails else os.remove(marker)
+
     def service(self):
         with open(os.path.join(self.home, "manager")) as f:
             given = json.load(f)
@@ -138,11 +148,20 @@ def main():
 
     session = Session(setup)
     session.start()
-    session.gets({**OTHERS, **VALUES})
+    expect("before the switch, the user session has every key", session.gets({**OTHERS, **VALUES}))
     session.stop()
     session.switch_on()
     expect("the switch removes the keys itself, without the writer", session.activate() == 0 and session.service() == OTHERS)
     expect("the switch is safe to run twice", session.activate() == 0 and session.service() == OTHERS)
+    expect("a switch that removed the keys prints no warning", not session.warned())
+    session.put("manager", {**OTHERS, **VALUES})
+    session.systemctl_fails(True)
+    expect("with a failing systemctl the switch still succeeds and warns that the keys may remain", session.activate() == 0 and session.warned())
+    session.start()
+    expect("with a failing systemctl the sync keeps running", session.keeps({**OTHERS, **VALUES}) and session.writer.poll() is None)
+    session.systemctl_fails(False)
+    expect("the sync removes the keys once systemctl works again", session.gets(OTHERS))
+    session.stop()
     os.remove(os.path.join(session.home, ".config/dotfiles/env.sh"))
     expect("the switch works on a machine that never wrote a session env", session.activate() == 0 and session.service() == OTHERS)
     expect("the switch prints no value and puts none on a command line", not session.leaked())

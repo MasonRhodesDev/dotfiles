@@ -80,8 +80,9 @@ def publish(env, before):
 
 
 def withdraw(names):
-    if names:
-        subprocess.run(["systemctl", "--user", "unset-environment", *sorted(names)], check=False)
+    if not names:
+        return 0
+    return subprocess.run(["systemctl", "--user", "unset-environment", *sorted(names)], check=False).returncode
 
 
 def written():
@@ -168,4 +169,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))
