@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
-      - run: tools/flake-checks --jobs 4 run "$MACHINE"
+      - run: tools/flake-checks --jobs 4 run "machine:$MACHINE"
         env:
           MACHINE: ${{ matrix.machine }}
 
@@ -70,7 +70,7 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
       - name: Allow the nested nix sandbox that build-trust uses
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: tools/flake-checks --jobs 4 run "$GROUP"
+      - run: tools/flake-checks --jobs 4 run "group:$GROUP"
         env:
           GROUP: ${{ matrix.group }}
 
