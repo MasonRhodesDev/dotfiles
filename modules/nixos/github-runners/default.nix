@@ -9,14 +9,74 @@ let
   imageTag = "dotfiles-github-runner:${builtins.substring 0 16 (builtins.hashFile "sha256" cfg.dockerfile)}";
   buildContext = pkgs.writeTextDir "Dockerfile" (builtins.readFile cfg.dockerfile);
 
+  docker = config.dotfiles.nixos.rootlessDocker.package;
+  imageScript = pkgs.writeShellApplication {
+    name = "github-runner-image";
+    runtimeInputs = [ docker pkgs.util-linux ];
+    text = builtins.readFile ./image.sh;
+  };
   hostScript = pkgs.writeShellApplication {
     name = "github-runner";
-    runtimeInputs = [ config.dotfiles.nixos.rootlessDocker.package config.systemd.package pkgs.coreutils ];
+    runtimeInputs = [ imageScript docker config.systemd.package pkgs.coreutils ];
     text = builtins.readFile ./host.sh;
+  };
+  rolloutScript = pkgs.writeShellApplication {
+    name = "github-runners-rollout";
+    runtimeInputs = [ imageScript docker config.systemd.package pkgs.coreutils pkgs.gnused ];
+    text = builtins.readFile ./rollout.sh;
+  };
+
+  imageEnvironment = {
+    DOCKER_HOST = "unix://%t/docker.sock";
+    RUNNER_IMAGE = imageTag;
+    RUNNER_BUILD_CONTEXT = "${buildContext}";
+    RUNNER_SLICE = slice;
+  };
+  definitionOf = value: builtins.hashString "sha256" (builtins.unsafeDiscardStringContext (builtins.toJSON value));
+  dockerDefinition = definitionOf {
+    package = "${docker}";
+    inherit (config.virtualisation.docker.rootless.daemon) settings;
+  };
+
+  withDefinition = environment: environment // {
+    DOTFILES_DEFINITION = definitionOf { inherit environment; script = "${hostScript}"; };
   };
 
   unitName = key: "github-runner-${key}";
   tokenFile = key: "${cfg.registrationDir}/${key}";
+
+  runnerServices = lib.mapAttrs' (key: runner: lib.nameValuePair (unitName key) {
+    description = "GitHub Actions runner ${runner.name}";
+    wantedBy = [ "default.target" ];
+    requires = [ "docker.service" ];
+    after = [ "docker.service" ];
+    unitConfig.ConditionUser = ci.name;
+    restartIfChanged = false;
+    environment = withDefinition (imageEnvironment // {
+      RUNNER_NAME = runner.name;
+      RUNNER_URL = runner.url;
+      RUNNER_LABELS = lib.concatStringsSep "," runner.labels;
+      RUNNER_CONTAINER = unitName key;
+      RUNNER_UNIT = "${unitName key}.service";
+      RUNNER_TOKEN_FILE = tokenFile key;
+      RUNNER_CONTAINER_SCRIPT = "${./container.sh}";
+      RUNNER_MEMORY_MIB = toString cfg.memoryMiB;
+      RUNNER_CPUS = toString cfg.cpus;
+      RUNNER_PIDS = toString cfg.pids;
+      RUNNER_INCOMPLETE_STATUS = toString incompleteStatus;
+    });
+    serviceConfig = {
+      ExecStart = lib.getExe hostScript;
+      StateDirectory = "github-runners/${key}";
+      StateDirectoryMode = "0700";
+      Restart = "on-failure";
+      RestartPreventExitStatus = incompleteStatus;
+      RestartSec = 30;
+      RestartSteps = 10;
+      RestartMaxDelaySec = "30min";
+      TimeoutStopSec = 120;
+    };
+  }) cfg.runners;
 
   runnerType = types.submodule ({ name, ... }: {
     options = {
@@ -66,6 +126,11 @@ in
       default = 4;
       description = "CPUs that one runner container and all of them together may use. A container gets at most the CPUs the machine has.";
     };
+    registerTimeoutSec = mkOption {
+      type = types.ints.positive;
+      default = 300;
+      description = "How long a restarted runner may take to listen for jobs before the remaining runners are left on the configuration they run.";
+    };
     pids = mkOption {
       type = types.ints.positive;
       default = 4096;
@@ -91,40 +156,37 @@ in
       };
     };
 
-    systemd.user.services = lib.mapAttrs' (key: runner: lib.nameValuePair (unitName key) {
-      description = "GitHub Actions runner ${runner.name}";
-      wantedBy = [ "default.target" ];
-      requires = [ "docker.service" ];
-      after = [ "docker.service" ];
-      unitConfig.ConditionUser = ci.name;
-      environment = {
-        DOCKER_HOST = "unix://%t/docker.sock";
-        RUNNER_NAME = runner.name;
-        RUNNER_URL = runner.url;
-        RUNNER_LABELS = lib.concatStringsSep "," runner.labels;
-        RUNNER_CONTAINER = unitName key;
-        RUNNER_UNIT = "${unitName key}.service";
-        RUNNER_TOKEN_FILE = tokenFile key;
-        RUNNER_IMAGE = imageTag;
-        RUNNER_BUILD_CONTEXT = "${buildContext}";
-        RUNNER_CONTAINER_SCRIPT = "${./container.sh}";
-        RUNNER_SLICE = slice;
-        RUNNER_MEMORY_MIB = toString cfg.memoryMiB;
-        RUNNER_CPUS = toString cfg.cpus;
-        RUNNER_PIDS = toString cfg.pids;
-        RUNNER_INCOMPLETE_STATUS = toString incompleteStatus;
-      };
-      serviceConfig = {
-        ExecStart = lib.getExe hostScript;
-        StateDirectory = "github-runners/${key}";
-        StateDirectoryMode = "0700";
-        Restart = "on-failure";
-        RestartPreventExitStatus = incompleteStatus;
-        RestartSec = 30;
-        RestartSteps = 10;
-        RestartMaxDelaySec = "30min";
-        TimeoutStopSec = 120;
-      };
-    }) cfg.runners;
+    systemd.user.services = lib.mkMerge [
+      runnerServices
+      {
+        docker = {
+          restartIfChanged = false;
+          environment.DOTFILES_DEFINITION = dockerDefinition;
+        };
+        github-runners-rollout = {
+          description = "Restart GitHub Actions runners one at a time onto the current configuration";
+          wantedBy = [ "default.target" ];
+          wants = [ "docker.service" ];
+          after = [ "docker.service" ];
+          unitConfig.ConditionUser = ci.name;
+          environment = imageEnvironment // {
+            ROLLOUT_RUNNERS = lib.concatStringsSep " " (lib.mapAttrsToList (name: unit: "${name}.service=${unit.environment.DOTFILES_DEFINITION}") runnerServices);
+            ROLLOUT_DOCKER_DEFINITION = dockerDefinition;
+            ROLLOUT_REGISTER_TIMEOUT = toString cfg.registerTimeoutSec;
+          };
+          serviceConfig = {
+            Type = "exec";
+            RemainAfterExit = true;
+            ExecStart = lib.getExe rolloutScript;
+            StateDirectory = "github-runners/.rollout";
+            StateDirectoryMode = "0700";
+            Restart = "on-failure";
+            RestartSec = "10min";
+            RestartSteps = 6;
+            RestartMaxDelaySec = "6h";
+          };
+        };
+      }
+    ];
   };
 }
