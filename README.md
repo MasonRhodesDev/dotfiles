@@ -120,9 +120,11 @@ nixpkgs marks Nomad unfree and the public cache does not hold it, so the first s
 
 By default every bash loads the session env, and so do the agents that start from one. `private.agentsNameSecrets = true` in a machine's entry keeps it from them:
 
-- A shell that carries an agent's variable, such as `CLAUDECODE`, loads no session key. It also drops the keys it inherited, but only while `BASH_ENV` points at the session env. Without that it keeps them, because it cannot tell them from a secret that was named for one command. An agent started from the systemd user session of a Linux desktop is in that state, because that session holds the keys.
-- `claude` typed in a terminal starts without the keys where the `dev-slice` solution is installed, which is on Linux only. On macOS Claude's own process keeps them, and its shells drop them.
-- A login shell without a terminal, such as `ssh <host> '<command>'`, loads nothing.
+- A shell that carries an agent's variable, such as `CLAUDECODE`, loads no session key. It also drops the keys it inherited, but only while `BASH_ENV` points at the session env. Without that it keeps them, because it cannot tell them from a secret that was named for one command. So in a shell that still has `BASH_ENV`, `KEY=x bash -c ...` loses `KEY` if it is a synced name.
+- `claude` typed in a terminal starts without the keys where the `dev-slice` solution is installed, which is on Linux only. Claude started another way, such as by its path, from a script or through `claude-bedrock`, and Claude on macOS keep them in their own process, and only their shells drop them.
+- A shell that reads the login files without a terminal, such as `bash -lc` in a script or the shell behind `ssh <host> '<command>'`, loads nothing.
+- On a Linux desktop the systemd user session no longer gets the keys, so a new user service has none of them. The switch removes the keys that the sync put there and leaves every other variable alone. A service that is already running, and every agent it starts, keeps its keys until you restart the service. A service that needs a secret must fetch it by name.
+- An agent that sets none of the known variables counts as you. The older `@mariozechner/pi-coding-agent`, which sets only `PI_CODING_AGENT`, is one.
 - Your own terminals load the session env as before, unless they inherit an agent's variable. A window in a tmux server that an agent started does inherit it, so it has no session keys.
 
 To get the keys back in such a terminal, start a shell without the agents' variables:
@@ -139,7 +141,9 @@ An agent then fetches the one secret that a command needs:
 ( KEY=$(infisical-project <alias> secrets get KEY --plain --silent) && [ -n "$KEY" ] && export KEY && <command> )
 ```
 
-The option writes `~/.config/dotfiles/agents-name-secrets`. To undo it at once, delete that file and restart the agents. The next switch writes it again while the option is set.
+A machine without `infisical-project` has other ways to do the same. The `infisical-secrets` skill in `solutions/secrets/runtime/infisical-sync/SKILL.md` lists them in order.
+
+The option writes `~/.config/dotfiles/agents-name-secrets`. To undo it, delete that file. The systemd user session gets the keys back within about 10 seconds, and agents and services get them when you restart them. The next switch writes the file again while the option is set.
 
 This prevents accidents and is not a barrier. An agent runs as you, so it can still read any secret on purpose.
 

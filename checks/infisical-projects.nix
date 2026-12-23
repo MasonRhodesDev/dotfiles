@@ -148,6 +148,9 @@ else pkgs.runCommand "check-infisical-projects" { } ''
   secrets get EXAMPLE_KEY --plain --silent
   secrets get --plain EXAMPLE_KEY
   secrets get --plain=true --path /theirs EXAMPLE_KEY
+  secrets get EXAMPLE_KEY --plain=1
+  secrets get EXAMPLE_KEY --plain=t
+  secrets get EXAMPLE_KEY --plain=TRUE
   secrets get --token fixture-value --plain EXAMPLE_KEY
   --silent secrets --env theirs get --plain EXAMPLE_KEY
   secrets-manager secrets get EXAMPLE_KEY --plain
@@ -163,10 +166,17 @@ else pkgs.runCommand "check-infisical-projects" { } ''
   secrets
   secrets get --plain
   secrets get EXAMPLE_KEY
+  secrets get EXAMPLE_KEY --plain --plain=false
   secrets delete EXAMPLE_KEY --plain
   secrets folders get EXAMPLE_KEY --plain
   export --format=json
   EOF
+
+  for traced in "${pkgs.runtimeShell} -x" "${pkgs.runtimeShell} -xv" "env SHELLOPTS=xtrace"; do
+    run present ${pkgs.runtimeShell} -c '"$@" 2>&1 > "$LOG/stdout"' fetch $traced ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
+    [ "$status" = 0 ] && [ "$(cat "$log/stdout")" = fixture-nomad-token ] || fail "a fetch under '$traced' still answers"
+    case $said in *fixture-nomad-token* | *fixture-access-token*) fail "a fetch under '$traced' traces neither the value nor the token" ;; esac
+  done
 
   run absent ${pkgs.runtimeShell} -c '( KEY=$("$@") && export KEY && fixture-command )' fetch ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
   [ "$status" = 1 ] && [ ! -e "$log/child-argv" ] || fail "a command after && does not run when the secret is missing"

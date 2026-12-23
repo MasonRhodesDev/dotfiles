@@ -33,7 +33,7 @@ class Home:
         os.makedirs(os.path.join(self.path, ".local/bin"))
         claude = os.path.join(self.path, ".local/bin/claude")
         with open(claude, "w") as f:
-            f.write(f"#!/bin/sh\n{SHOW}\n")
+            f.write(f"#!/bin/sh\n[ $# = 0 ] || exec python3 -I -c 'import json, sys; print(\"<<\" + json.dumps(sys.argv[1:]) + \">>\"); sys.exit(37)' \"$@\"\n{SHOW}\n")
         os.chmod(claude, 0o755)
         if switched:
             open(self.switch, "w").close()
@@ -157,6 +157,10 @@ def main():
                     expect(f"switch {state}: {name} has every value", {k: v for k, v in got.items() if k != "BASH_ENV"} == VALUES)
                     if "Orca holds" not in name:
                         expect(f"switch {state}: {name} has BASH_ENV", got.get("BASH_ENV") == home.env_sh)
+
+        got = Home(setup, env_sh, switched).terminal("bash", "-lic", """claude 'two  words' '' '*' -u -- --x=1 $'new\\nline'; echo "[$?]" """)
+        expect(f"switch {state}: claude typed in a terminal gets its arguments unchanged", shown(got) == ["two  words", "", "*", "-u", "--", "--x=1", "new\nline"])
+        expect(f"switch {state}: claude typed in a terminal keeps its exit code", "[37]" in got)
 
     bare = subprocess.run(["bash", "-euc", 'echo "$FIXTURE_TOKEN"'], env={"PATH": PATH, "BASH_ENV": Home(setup, env_sh, False).env_sh},
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
