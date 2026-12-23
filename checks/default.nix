@@ -131,6 +131,8 @@ fromSolutions // machineChecks // {
 
   tailscale-join = import ./tailscale-join.nix { inherit pkgs stub; };
 
+  tailscale-by-hand = import ./tailscale-by-hand.nix { inherit lib pkgs stub; };
+
   github-runners = import ./github-runners.nix { inherit lib pkgs stub; };
 
   auto-apply = import ./auto-apply.nix { inherit inputs lib pkgs; };
