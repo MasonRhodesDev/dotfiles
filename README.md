@@ -104,11 +104,13 @@ private.nomad = {
 `infisical-project <alias> <args>` logs in with the machine identity in `~/.config/infisical/machine.env` and runs `infisical <args>` against that project and environment. The identity needs access to each project. For example:
 
 ```sh
-infisical-project <alias> secrets get <KEY> --plain
+( KEY=$(infisical-project <alias> secrets get KEY --plain --silent) && [ -n "$KEY" ] && export KEY && <command> )
 infisical-project <alias> run -- <command>
 ```
 
-The command under `run` gets the project's secrets, without `INFISICAL_TOKEN` or the machine identity's client id and secret. `run` comes right after the alias, or after `secrets-manager`. Between `run` and `--` go only long options, with each value after `=`, as in `run --path=/<folder> --watch -- <command>`. The command comes after `--`, and its name cannot start with `-` or contain `=`. Every other form except `run --help` is refused before the login, `run --command` included, so use `run -- sh -c '<commands>'` for a shell line. `agent-proxy` is refused too, because the commands it starts would inherit the token.
+The first form gives one command one secret, and is the one for agents. The test for an empty value is there because the CLI can exit 0 for a name that does not exist. The second form gives the command every secret in the folder, so keep it for programs that need them all.
+
+The command under `run` gets those secrets, without `INFISICAL_TOKEN` or the machine identity's client id and secret. `run` comes right after the alias, or after `secrets-manager`. Between `run` and `--` go only long options, with each value after `=`, as in `run --path=/<folder> --watch -- <command>`. The command comes after `--`, and its name cannot start with `-` or contain `=`. Every other form except `run --help` is refused before the login, `run --command` included, so use `run -- sh -c '<commands>'` for a shell line. `agent-proxy` is refused too, because the commands it starts would inherit the token.
 
 `nomad` reads the token through `infisical-project` on each run and passes it to the real CLI in its environment, never in an argument or a file. If `NOMAD_TOKEN` is set, the wrapper uses it and does not ask Infisical, so `NOMAD_TOKEN= nomad fmt` runs offline without a token. A non-empty `NOMAD_ADDR` also wins, and the token then goes to that address. An empty `NOMAD_ADDR` counts as unset.
 
@@ -222,7 +224,7 @@ A timer starts the `auto-apply` service, and every `interval` (5 minutes) the se
 
 `/var/lib/auto-apply/history` has one line for each step, with the time, the result, both revisions and the system. The results are `building`, `build-failed`, `postponed`, `switching`, `applied`, `rolled-back`, `rolled-back-outage`, `default-failed`, `default-set` (a later poll finished the boot default) and `default-replaced` (the system profile points at another system by then). `journalctl -u auto-apply` has the same lines and the output. To try a pair again now, delete that file and start `auto-apply`.
 
-`deployKey` names a secret in the Infisical project of `private.infisical`. Make a read-only deploy key for the private repository, and put its private half there in a folder of its own, because the keys in the project's own folder are exported to every shell. The service logs in with the machine identity in `infisicalIdentity`, by default the owner's `~/.config/infisical/machine.env`, and keeps the key in a tmpfs directory only while it runs. Until the folder and the secret exist, the service does nothing and says so. A refused login or an unreachable Infisical makes it fail. The SSH host key of github.com is pinned, and another host needs an entry in `programs.ssh.knownHosts`.
+`deployKey` names a secret in the Infisical project of `private.infisical`. Make a read-only deploy key for the private repository, and put its private half there in a folder of its own, because the keys in the project's own folder go to every shell that loads the session env. The service logs in with the machine identity in `infisicalIdentity`, by default the owner's `~/.config/infisical/machine.env`, and keeps the key in a tmpfs directory only while it runs. Until the folder and the secret exist, the service does nothing and says so. A refused login or an unreachable Infisical makes it fail. The SSH host key of github.com is pinned, and another host needs an entry in `programs.ssh.knownHosts`.
 
 The owner's home on the same machine still changes only with `dot switch`.
 
