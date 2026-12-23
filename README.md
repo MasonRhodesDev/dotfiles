@@ -114,6 +114,20 @@ The command under `run` gets the project's secrets, without `INFISICAL_TOKEN` or
 
 nixpkgs marks Nomad unfree and the public cache does not hold it, so the first switch compiles it.
 
+## Agents without the session secrets
+
+By default every bash loads the session env, and so do the agents that start from one. `private.agentsNameSecrets = true` in a machine's entry keeps it from them. A shell that carries an agent's variable, such as `CLAUDECODE`, drops the session keys, and `claude` typed in a terminal starts without them. A login shell without a terminal, such as `ssh <host> '<command>'`, loads nothing. Your own terminals load the session env as before.
+
+An agent then fetches the one secret that a command needs:
+
+```sh
+KEY=$(infisical-project <alias> secrets get <KEY> --plain --silent) <command>
+```
+
+The option writes `~/.config/dotfiles/agents-name-secrets`. To undo it at once, delete that file and restart the agents. The next switch writes it again while the option is set.
+
+This prevents accidents and is not a barrier. An agent runs as you, so it can still read any secret on purpose.
+
 ## NixOS
 
 A NixOS machine declares its system through `nixos.modules` in the entry. The flake emits `nixosConfigurations.<name>`, which `nixos-rebuild` builds and switches:
