@@ -13,6 +13,9 @@ SHOW = "python3 -I -c 'import json, os; print(\"<<\" + json.dumps(dict(os.enviro
 CAPTURE = "printf '<<'; env -0; printf '>>'"
 PROBE = {"ORCA_SHELL_PATH_PROBE": "1"}
 CLAUDE = {"CLAUDECODE": "1"}
+AGENT_NAMES = ["ORCA_SHELL_PATH_PROBE", "ORCA_AGENT_SESSION_ID", "CLAUDECODE", "AI_AGENT", "CODEX_THREAD_ID", "OPENCODE"]
+WITHOUT_AGENT_NAMES = " ".join(["env", *(f"-u {name}" for name in AGENT_NAMES)])
+STATE = 'echo "$? $- $BASHOPTS $SHELLOPTS"; exit 7'
 
 
 class Home:
@@ -77,10 +80,12 @@ def shown(out):
     return json.loads(out.split("<<", 1)[1].rsplit(">>", 1)[0])
 
 
-MASON = {
+OWNER = {
     "a login shell in a terminal": lambda h: shown(h.terminal("bash", "-lic", SHOW)),
     "a shell in a terminal": lambda h: shown(h.terminal("bash", "-ic", SHOW)),
     "a script started in a terminal": lambda h: shown(h.terminal("bash", "-lic", "bash -c \"$SHOW\"", SHOW=SHOW)),
+    "a terminal that inherits the agents' variables, after the way out in the README": lambda h: shown(
+        h.terminal("bash", "-lic", f'{WITHOUT_AGENT_NAMES} bash -lic "$SHOW"', SHOW=SHOW, **dict.fromkeys(AGENT_NAMES, "1"))),
     "a login shell without a terminal, started in one": lambda h: shown(h.terminal("bash", "-lic", "bash -lc \"$SHOW\" < /dev/null", SHOW=SHOW)),
 }
 AGENT = {
@@ -95,7 +100,8 @@ AGENT = {
     "a tool shell of a Codex that holds the values": lambda h: shown(h.piped("bash", "-c", SHOW, **h.loaded(), CODEX_THREAD_ID="x")),
     "a tool shell of an OpenCode that holds the values": lambda h: shown(h.piped("bash", "-c", SHOW, **h.loaded(), OPENCODE="1")),
     "claude typed in a terminal": lambda h: shown(h.terminal("bash", "-lic", "claude")),
-    "a terminal with an agent's variable": lambda h: shown(h.terminal("bash", "-lic", SHOW, **CLAUDE)),
+    "claude typed in a terminal with another IFS": lambda h: shown(h.terminal("bash", "-lic", "IFS=$'\\n'; claude")),
+    **{f"the owner's terminal that inherits {name}": lambda h, name=name: shown(h.terminal("bash", "-lic", SHOW, **{name: "1"})) for name in AGENT_NAMES},
     "a login shell over ssh without a terminal": lambda h: shown(h.piped("bash", "-lc", SHOW)),
 }
 
@@ -141,7 +147,7 @@ def main():
 
     for switched in (False, True):
         state = "on" if switched else "off"
-        for who, shells in (("Mason", MASON), ("agent", AGENT)):
+        for who, shells in (("the owner", OWNER), ("agent", AGENT)):
             for name, run in shells.items():
                 home = Home(setup, env_sh, switched)
                 got = held(run(home))
@@ -163,8 +169,21 @@ def main():
     kept = home.terminal("bash", "-lic", 'echo "<$FIXTURE_TOKEN>"', FIXTURE_TOKEN="named", **CLAUDE)
     expect("switch on: a value an agent names reaches a login shell in a terminal", "<named>" in kept)
 
+    kept = held(shown(home.piped("bash", "-lc", SHOW, **VALUES, **CLAUDE)))
+    expect("switch on: an agent's shell without BASH_ENV keeps the values it inherited", kept == VALUES)
+
+    for switched in (False, True):
+        home, without = Home(setup, env_sh, switched), Home(setup, ":\n", switched)
+        for flags in ("-c", "-ec", "-uc", "-euc", "-lc", "-elc"):
+            for who, marks in (("an agent", CLAUDE), ("the owner", {})):
+                got, want = (subprocess.run(["bash", flags, f"true; {STATE}" if "l" in flags else STATE], env=h.base({"BASH_ENV": h.env_sh, **marks}), stdin=subprocess.DEVNULL,
+                                            capture_output=True, text=True, timeout=30) for h in (home, without))
+                expect(f"switch {'on' if switched else 'off'}: env.sh changes no status or option of bash {flags} from {who}",
+                       (got.returncode, got.stdout, got.stderr) == (7, want.stdout, want.stderr) and want.stdout.count("\n") == 1)
+
+    home = Home(setup, env_sh, True)
     for flags, traced in (("-x", "+ : still 42"), ("-v", ": still $((40 + 2))"), ("-eux", "+ : still 42")):
-        for who, marks in (("an agent", CLAUDE), ("Mason", {})):
+        for who, marks in (("an agent", CLAUDE), ("the owner", {})):
             out = home.piped("bash", flags, "-c", "echo ran\n: still $((40 + 2))", BASH_ENV=home.env_sh, **marks)
             expect(f"switch on: bash {flags} from {who} prints no value", "SENTINEL" not in out)
             expect(f"switch on: bash {flags} from {who} runs and stays traced", "ran" in out.splitlines() and traced in out)

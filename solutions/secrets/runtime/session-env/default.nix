@@ -1,6 +1,6 @@
 {
   name = "Session env";
-  description = "One file, ~/.config/dotfiles/env.sh (0600), that every bash reads: the provider's whole env project, when the machine has one, plus each declared session credential resolved through the credential chain, rewritten when either changes. On a Linux desktop the keys reach the systemd user session by name, never by value on a command line. With private.agentsNameSecrets, a shell that an agent started, and a login shell without a terminal, get none of it.";
+  description = "One file, ~/.config/dotfiles/env.sh (0600), that every bash reads: the provider's whole env project, when the machine has one, plus each declared session credential resolved through the credential chain, rewritten when either changes. On a Linux desktop the keys reach the systemd user session by name, never by value on a command line. With private.agentsNameSecrets, a shell that carries an agent's variable and a login shell without a terminal load none of it. An agent's shell also drops the keys it inherited, but only while BASH_ENV points at the file.";
   platforms = [ "linux" "darwin" ];
 
   home = { config, lib, pkgs, machine, ... }:

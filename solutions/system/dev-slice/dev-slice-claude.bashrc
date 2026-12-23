@@ -7,6 +7,7 @@ if [[ -z ${CLAUDECODE-} ]]; then
             return 127
         fi
         if [[ -e $HOME/.config/dotfiles/agents-name-secrets ]]; then
+            local IFS=' '
             for name in BASH_ENV ${__DOTFILES_KEYS-}; do
                 without+=(-u "$name")
             done
