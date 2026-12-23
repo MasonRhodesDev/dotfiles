@@ -4,8 +4,5 @@
   platforms = [ "darwin" ];
   when.headless = false;
 
-  darwin.system = {
-    homebrew.taps = [ "stablyai/orca" ];
-    homebrew.casks = [ "stablyai/orca/orca" ];
-  };
+  darwin.system = import ./_orca-app.nix;
 }
