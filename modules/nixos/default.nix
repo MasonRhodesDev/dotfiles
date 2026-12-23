@@ -13,6 +13,7 @@ in
     ./github-runners
     ./owner-user.nix
     ./auto-apply
+    ./android-emulator
   ];
 
   options.dotfiles.nixos = {
