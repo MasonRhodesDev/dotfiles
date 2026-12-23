@@ -145,7 +145,7 @@ let
   takenChords = map physical taken;
 
   category = b: lib.head (lib.splitString ": " b.desc);
-  action = b: lib.concatStringsSep ": " (lib.tail (lib.splitString ": " b.desc));
+  action = b: b.macAction or (lib.concatStringsSep ": " (lib.tail (lib.splitString ": " b.desc)));
   onMac = b:
     if b ? unsupported then "not on macOS: ${b.unsupported}"
     else if b ? mac && !(b ? hypr || b ? linux) then (if b.mac ? does then "left to macOS: ${b.mac.does}" else "macOS only")

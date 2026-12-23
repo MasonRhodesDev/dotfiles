@@ -1,5 +1,6 @@
 let
   bind = hypr: desc: aerospace: { inherit hypr desc aerospace; };
+  bindAs = hypr: desc: macAction: aerospace: { inherit hypr desc macAction aerospace; };
   skip = hypr: desc: unsupported: { inherit hypr desc unsupported; };
   fnKey = hypr: desc: chord: run: { inherit hypr desc; mac = { inherit chord run; }; };
   macKey = chord: desc: run: { inherit desc; mac = { inherit chord run; }; };
@@ -15,7 +16,8 @@ let
 in
 [
   (bind "SUPER + Q" "Apps: Terminal" "exec-and-forget open -na kitty")
-  (bind "SUPER + C" "Windows: Close window" "close")
+  (bindAs "SUPER + C" "Windows: Close window" "Quit app"
+    ''exec-and-forget id=$(aerospace list-windows --focused --format '%{app-bundle-id}') && [ -n "$id" ] && osascript -e "quit app id \"$id\""'')
   (bind "SUPER + E" "Apps: File manager" "exec-and-forget open -a Finder")
   (bind "SUPER + V" "Windows: Toggle floating" "layout floating tiling")
   (skip "SUPER + SHIFT + V" "Windows: Pin (show on all workspaces)" "AeroSpace cannot pin a window")

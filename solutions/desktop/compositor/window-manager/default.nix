@@ -1,6 +1,6 @@
 {
   name = "Tiling window manager";
-  description = "Linux: Hyprland with the hypr-DE preset under uwsm, personal layer in hypr/local.lua. darwin: AeroSpace from its signed cask, started by a launchd agent, driven by the keymap through Hammerspoon.";
+  description = "Linux: Hyprland with the hypr-DE preset under uwsm, personal layer in hypr/local.lua. darwin: AeroSpace from its signed cask, started by a launchd agent and restarted by a second one when its CLI socket in /tmp disappears, driven by the keymap through Hammerspoon.";
   platforms = [ "linux" "darwin" ];
 
   fragments = [ "hypr/local.lua" "hypr/autostart" ];
@@ -109,6 +109,20 @@
         command = [ "/Applications/AeroSpace.app/Contents/MacOS/AeroSpace" ];
         restart = "always";
         launchd.ProcessType = "Interactive";
+      };
+
+      launchd.agents.aerospace-socket = {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            "/bin/sh"
+            "-c"
+            ''sock="/tmp/bobko.aerospace-$(/usr/bin/id -un).sock"; [ -S "$sock" ] || ! /usr/bin/pgrep -xq AeroSpace || { sleep 10; [ -S "$sock" ] || ! /usr/bin/pgrep -xq AeroSpace || /bin/launchctl kickstart -k "gui/$(/usr/bin/id -u)/org.nix-community.home.aerospace-wm"; }''
+          ];
+          StartInterval = 15;
+          RunAtLoad = true;
+          ProcessType = "Background";
+        };
       };
 
       home.activation.aerospaceReload = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
