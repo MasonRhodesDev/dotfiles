@@ -146,6 +146,21 @@ dotfiles.nixos.trustedBuildHosts = [ "<name in identity.buildHosts>" ];
 
 It is empty by default. The signing key of a listed host is as powerful as root on this machine.
 
+### Android emulator
+
+`owner.androidEmulator.enable` gives the owner `android-emulator-run` and a JDK. The command boots a new headless emulator, runs a command against it, and deletes it when the command ends:
+
+```sh
+android-emulator-run flutter drive --driver=test_driver/app_test.dart --target=test_driver/app.dart
+android-emulator-run bash
+```
+
+`ANDROID_SERIAL` names the emulator, and `adb` is on the `PATH` if you have none of your own. The emulator runs Android 16 (API 36) with Google APIs on x86_64. The command starts when the emulator has booted and finished its first-boot work, because an app started earlier can stop responding. `android-emulator-run --help` lists the settings for the hardware profile, memory, cores and waiting times.
+
+Each run has its own virtual device and its own network. The emulator, `adb` and your command reach the internet, but not the machine's `localhost`, and no other user or run can reach them. An `adb` server on the shared `localhost` would let any user on the machine connect to the owner's sockets through `adb reverse`.
+
+The option adds nobody to the `kvm` group, because the udev rules of systemd let every user open `/dev/kvm`. It installs no Flutter and no SDK for builds. Projects pin those themselves, and `enableNixLd` lets their downloaded tools run. Setting the option accepts the Android SDK licenses, and the first build downloads the emulator and its system image from Google.
+
 ### GitHub Actions runners
 
 `ciUser.githubRunners.runners` runs GitHub Actions runners as the CI user in the CI user's rootless Docker. Each entry is one registration target, an organization or a repository:

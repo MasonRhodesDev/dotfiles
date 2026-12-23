@@ -72,6 +72,18 @@ fromSolutions // machineChecks // {
       ++ lib.mapAttrsToList (name: _: "stub-nixos has a system unit ${name}, but runners belong in the CI user's manager")
         (lib.filterAttrs (name: _: lib.hasPrefix "github-runner" name) system.systemd.services));
 
+  nixos-android-emulator =
+    let
+      config = stub.stub-nixos.nixosConfiguration.config;
+      owner = stub.stub-nixos.user.name;
+      holders = lib.attrNames (lib.filterAttrs (_: user: lib.any (package: lib.getName package == "android-emulator-run") user.packages) config.users.users);
+    in
+    decided "nixos-android-emulator" (
+      lib.optional (holders != [ owner ]) "stub-nixos gives android-emulator-run to ${builtins.toJSON holders}, not to the owner ${owner} alone"
+      ++ lib.optional (lib.any (package: lib.getName package == "android-emulator-run") config.environment.systemPackages)
+        "stub-nixos gives android-emulator-run to every user"
+      ++ lib.optional (config.users.groups.kvm.members != [ ]) "stub-nixos puts ${toString config.users.groups.kvm.members} in the kvm group");
+
   root-reloads = decided "root-reloads" (lib.concatLists (lib.mapAttrsToList
     (name: m: lib.concatLists (lib.mapAttrsToList
       (id: step: map (path: "${name}: ${id} declares ${path} with no reload, and its reader reads it only when told")
