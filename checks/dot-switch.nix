@@ -236,26 +236,29 @@ pkgs.runCommand "check-dot-switch" { } ''
   exit 1
   EOF
   nixos_line="NixOS applies the system layer, not dot. No root steps run."
-  echo ID=nixos > $DOTFILES_OS_RELEASE
-  rm -f $FAKE/sudo-called $FAKE/root-program-ran
-  result=$(plan) || fail "plan exits 0 on NixOS" "$result"
-  [ "$(section "Root program")" = "$(printf '%s\n' "Root program" "  $nixos_line" "")" ] || fail "plan on NixOS lists no root step" "$result"
-  result=$(switch) || fail "a switch on NixOS exits 0 when the home generation activated" "$result"
-  printf 'dot switch on NixOS exits 0:\n%s\n\n' "$result"
-  [ -e $FAKE/activated ] || fail "a switch on NixOS activates the home generation" "$result"
-  [ ! -e $FAKE/sudo-called ] && [ ! -e $FAKE/root-program-ran ] || fail "dot on NixOS calls neither sudo nor the root program" "$result"
-  [ "$(grep -cxF "dot: $nixos_line" <<< "$result")" = 1 ] || fail "a switch on NixOS says once who applies the system layer" "$result"
-  case $result in *"ROOT STEPS FAILED"*) fail "a switch on NixOS reports no failed root steps" "$result" ;; esac
-  if result=$(USER=mallory switch); then fail "a home generation that does not activate on NixOS makes dot exit non-zero" "$result"; fi
-
-  for distro in arch fedora; do
+  for id in nixos '"nixos"' "'nixos'"; do
     new_home
-    echo ID=$distro > $DOTFILES_OS_RELEASE
+    echo "ID=$id" > $DOTFILES_OS_RELEASE
+    rm -f $FAKE/sudo-called $FAKE/root-program-ran
+    result=$(plan) || fail "plan exits 0 on NixOS" "$result"
+    [ "$(section "Root program")" = "$(printf '%s\n' "Root program" "  $nixos_line" "")" ] || fail "plan on NixOS lists no root step" "$result"
+    result=$(switch) || fail "a switch on NixOS exits 0 when the home generation activated" "$result"
+    printf 'dot switch with ID=%s exits 0:\n%s\n\n' "$id" "$result"
+    [ -e $FAKE/activated ] || fail "a switch on NixOS activates the home generation" "$result"
+    [ ! -e $FAKE/sudo-called ] && [ ! -e $FAKE/root-program-ran ] || fail "dot on NixOS calls neither sudo nor the root program" "$result"
+    [ "$(grep -cxF "dot: $nixos_line" <<< "$result")" = 1 ] || fail "a switch on NixOS says once who applies the system layer" "$result"
+    case $result in *"ROOT STEPS FAILED"*) fail "a switch on NixOS reports no failed root steps" "$result" ;; esac
+    if result=$(USER=mallory switch); then fail "a home generation that does not activate on NixOS makes dot exit non-zero" "$result"; fi
+  done
+
+  for distro in arch fedora '"arch"' '"fedora"' "'arch'"; do
+    new_home
+    echo "ID=$distro" > $DOTFILES_OS_RELEASE
     rm -f $FAKE/sudo-called $FAKE/root-program-ran
     status=0
     result=$(switch) || status=$?
     [ $status = 1 ] || fail "failed root steps on $distro make dot exit 1" "$result"
-    printf 'dot switch on %s with a failing root step exits 1:\n%s\n\n' $distro "$result"
+    printf 'dot switch with ID=%s and a failing root step exits 1:\n%s\n\n' "$distro" "$result"
     [ -e $FAKE/sudo-called ] && [ -e $FAKE/root-program-ran ] || fail "dot on $distro runs the root program with sudo" "$result"
     grep -qF "dot: ROOT STEPS FAILED (dotfiles-root-apply exited 1)" <<< "$result" || fail "dot on $distro names the failed root steps" "$result"
   done
