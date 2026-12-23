@@ -20,7 +20,8 @@ in
 
   locate = ''folder=/''${name%/*} key=''${name##*/} key=''${key^^} key=''${key//-/_}'';
 
-  login = pkgs.writeShellScript "infisical-login" ''
+  login = pkgs.writeScript "infisical-login" ''
+    #!${pkgs.runtimeShell} -p
     credentials=$HOME/.config/infisical/machine.env
     fail() { echo "$*" >&2; exit 3; }
 

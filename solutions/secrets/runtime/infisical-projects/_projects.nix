@@ -15,6 +15,14 @@ let
       scope=(${lib.escapeShellArgs [ "--projectId=${project.projectId}" "--env=${project.environment}" ]})
       path=${lib.escapeShellArg (project.path or "")} ;;
   '';
+
+  withoutCredentials = [ "${pkgs.coreutils}/bin/env" ] ++ lib.concatMap (name: [ "-u" name ]) [
+    "INFISICAL_TOKEN"
+    "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"
+    "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"
+    "INFISICAL_CLIENT_ID"
+    "INFISICAL_CLIENT_SECRET"
+  ];
 in
 {
   inherit projects;
@@ -35,12 +43,50 @@ in
     esac
     shift
 
-    for arg in "$@"; do
-      case $arg in
-        --) break ;;
-        --path | --path=*) path= ;;
-      esac
-    done
+    refuse() { fail "run takes only --options, with each value after =, then -- COMMAND ARG... (COMMAND cannot start with - or contain =)"; }
+    subcommand=()
+    case $1 in
+      run) subcommand=(run) ;;
+      secrets-manager | sm) [ "''${2-}" != run ] || subcommand=("$1" run) ;;
+    esac
+
+    if [ ''${#subcommand[@]} = 0 ]; then
+      for arg in "$@"; do
+        case $arg in
+          run) fail "run comes right after the alias, or after secrets-manager" ;;
+          agent-proxy) fail "agent-proxy starts commands that would inherit the machine's Infisical token" ;;
+        esac
+      done
+      for arg in "$@"; do
+        case $arg in
+          --) break ;;
+          --path | --path=*) path= ;;
+        esac
+      done
+    else
+      shift ''${#subcommand[@]}
+      options=()
+      if [ "$*" = -h ] || [ "$*" = --help ]; then
+        set -- "''${subcommand[@]}" "$1"
+      else
+        while [ $# -gt 0 ] && [ "$1" != -- ]; do
+          case $1 in
+            --command | --command=*) refuse ;;
+            --path)
+              [ $# -ge 2 ] || refuse
+              path= options+=("--path=$2")
+              shift ;;
+            --path=*) path= options+=("$1") ;;
+            --*) options+=("$1") ;;
+            *) refuse ;;
+          esac
+          shift
+        done
+        case ''${2-} in "" | -* | *=*) refuse ;; esac
+        shift
+        set -- "''${subcommand[@]}" "''${options[@]}" -- ${lib.escapeShellArgs withoutCredentials} "$@"
+      fi
+    fi
 
     INFISICAL_TOKEN=$(${infisical.login}) || exit
     export INFISICAL_TOKEN
