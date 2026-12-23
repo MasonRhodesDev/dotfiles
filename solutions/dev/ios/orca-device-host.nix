@@ -1,6 +1,6 @@
 {
   name = "Orca device host";
-  description = "Lets an Orca server started on this Mac over SSH open its iOS Simulators. That server ships without serve-sim and looks for it on a PATH that has ~/.local/bin, so this runs the copy inside the installed Orca app. Orca itself is installed by hand.";
+  description = "Lets an Orca server started on this Mac over SSH open its iOS Simulators. That server ships without serve-sim and looks for it on a PATH that has ~/.local/bin, so this runs the copy inside the installed Orca app. The orca solution installs Orca on a Mac with a GUI.";
   platforms = [ "darwin" ];
   requires = [ "xcode" ];
 

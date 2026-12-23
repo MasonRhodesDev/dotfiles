@@ -109,6 +109,7 @@ in
     users.users.${machine.user.name}.home = machine.user.home;
 
     homebrew.enable = true;
+    homebrew.onActivation.cleanup = "uninstall";
     nix-homebrew = {
       enable = true;
       user = machine.user.name;
