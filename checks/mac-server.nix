@@ -13,6 +13,7 @@ let
   server = stub.stub-work-mac-server;
   serverWithGui = variant "server" "server with a GUI" (withTraits { headless = false; uses = [ "dev" "ios-dev" ]; });
   serverWithoutIos = variant "server" "server without ios-dev" (withTraits { uses = [ "dev" "agent-hosting" ]; });
+  serverWithGuiWithoutIos = variant "server" "server with a GUI and without ios-dev" (withTraits { headless = false; uses = [ "dev" ]; });
   linuxWithIos = variant "headless" "Linux server with ios-dev" (withTraits { uses = [ "dev" "agent-hosting" "ios-dev" ]; });
   serverWithoutKeys = variant "server" "server without authorized keys" (entry: entry // { private = removeAttrs entry.private [ "authorizedKeys" ]; });
   serverWithRbw = variant "server" "server with rbw in its package list" (entry: entry // { private = entry.private // { packages = [ "rbw" ]; }; });
@@ -25,10 +26,13 @@ let
     let c = system m; in
     {
       casks = map (cask: cask.name or cask) c.homebrew.casks;
+      taps = map (tap: tap.name or tap) c.homebrew.taps;
       appStore = lib.attrNames c.homebrew.masApps;
       defaults = lib.filter (lib.hasInfix "defaults write") (lib.splitString "\n" (c.system.activationScripts.defaults.text + c.system.activationScripts.userDefaults.text));
       agents = lib.attrNames (lib.filterAttrs (_: a: a.enable) (home m).launchd.agents) ++ lib.attrNames c.launchd.user.agents;
     };
+  homebrewOf = m: { inherit (gui m) casks taps; };
+  orcaCount = m: { cask = lib.count (cask: cask == "stablyai/orca/orca") (gui m).casks; tap = lib.count (tap: tap == "stablyai/orca") (gui m).taps; };
   daemons = m: lib.filterAttrs (name: _: name != "activate-system") (system m).launchd.daemons;
   sshd = m: { keys = (system m).users.users.${m.user.name}.openssh.authorizedKeys.keys; inherit ((system m).services.openssh) extraConfig; };
   rbwPinentry = m: ((home m).dotfiles.mutable."Library/Application Support/rbw/config.json" or { json = { }; }).json.pinentry or null;
@@ -43,7 +47,9 @@ let
   expect = what: got: want: lib.optional (got != want) "${what}: got ${builtins.toJSON got}, want ${builtins.toJSON want}";
   holds = what: ok: lib.optional (!ok) what;
 in
-expect "the headless Mac server gets no cask" (gui server).casks [ ]
+expect "the headless Mac server with ios-dev gets only the Orca cask and its tap, which serve-sim runs from" (homebrewOf server) { casks = [ "stablyai/orca/orca" ]; taps = [ "stablyai/orca" ]; }
+++ expect "without ios-dev, the headless Mac server gets no cask and no tap" (homebrewOf serverWithoutIos) { casks = [ ]; taps = [ ]; }
+++ lib.concatMap (m: expect "the ${m.name} declares the Orca cask and its tap once" (orcaCount m) { cask = 1; tap = 1; }) [ serverWithGui serverWithGuiWithoutIos ]
 ++ expect "the headless Mac server gets no App Store app" (gui server).appStore [ ]
 ++ expect "the headless Mac server writes no macOS defaults" (gui server).defaults [ ]
 ++ expect "the headless Mac server starts no launchd agent, which would wait for a GUI login" (gui server).agents [ ]
@@ -58,7 +64,7 @@ expect "the headless Mac server gets no cask" (gui server).casks [ ]
 ++ holds "herdr comes from Homebrew on the Mac server" (lib.elem "herdr" (map (b: b.name or b) (system server).homebrew.brews))
 ++ expect "the same Mac with a GUI starts no service daemon" (lib.attrNames (daemons serverWithGui)) [ ]
 ++ holds "the same Mac with a GUI gets the Tailscale app" (lib.elem "tailscale-app" (gui serverWithGui).casks)
-++ holds "the same Mac with a GUI gets Orca from its tap and the T3 Code app" (lib.all (cask: lib.elem cask (gui serverWithGui).casks) [ "stablyai/orca/orca" "t3-code" ])
+++ holds "the same Mac with a GUI gets the T3 Code app" (lib.elem "t3-code" (gui serverWithGui).casks)
 ++ expect "Homebrew uninstalls what no solution declares, and leaves app data" (system server).homebrew.onActivation.cleanup "uninstall"
 ++ holds "herdr gets node from nixpkgs on a Mac too" (lib.hasInfix "-nodejs-" (daemons server).herdr.serviceConfig.EnvironmentVariables.PATH)
 ++ holds "the same Mac with a GUI leaves T3 to t3 up" (!((home serverWithGui).dotfiles.services ? t3code))

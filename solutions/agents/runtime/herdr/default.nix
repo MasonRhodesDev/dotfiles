@@ -21,7 +21,7 @@ in
       dotfiles.services.herdr = {
         description = "Persistent terminal workspace server for coding agents";
         command = [ "${herdr}" "server" ];
-        extraPath = [ "${pkgs.nodejs}/bin" "${config.home.homeDirectory}/.npm-global/bin" ];
+        extraPath = [ "${config.home.homeDirectory}/.npm-global/bin" "${pkgs.nodejs}/bin" ];
         systemd = {
           Unit = {
             After = [ "graphical-session.target" ];
