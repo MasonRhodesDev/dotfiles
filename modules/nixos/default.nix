@@ -12,6 +12,7 @@ in
     ./ci-user.nix
     ./github-runners
     ./owner-user.nix
+    ./auto-apply
   ];
 
   options.dotfiles.nixos = {

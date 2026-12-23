@@ -10,7 +10,7 @@ let
     else throw "check ${name} failed:\n${lib.concatMapStrings (f: "  - ${f}\n") failures}";
 
   optional = {
-    private = [ "internalPanel" "dgpuPci" "softMixerNodes" "xwaylandPrimary" "infisical" "infisicalProjects" "workMacServer" "packages" "bedrock" "buildHost" "networkZones" ];
+    private = [ "internalPanel" "dgpuPci" "softMixerNodes" "xwaylandPrimary" "infisical" "infisicalProjects" "workMacServer" "packages" "bedrock" "buildHost" "networkZones" "updateNotice" ];
     identity = [ "work" "tailnets" "buildHosts" ];
   };
   laptopWithout =
@@ -58,7 +58,7 @@ fromSolutions // machineChecks // {
       ci = system.dotfiles.nixos.ciUser.name;
       owner = stub.stub-nixos.user.name;
       condition = system.systemd.user.services.docker.unitConfig.ConditionUser;
-      runnerUnits = lib.filterAttrs (name: _: lib.hasPrefix "github-runner-" name || name == "runners.slice")
+      runnerUnits = lib.filterAttrs (name: _: lib.hasPrefix "github-runner" name || name == "runners.slice")
         system.systemd.user.units;
     in
     decided "nixos-docker-isolation" (
@@ -120,6 +120,10 @@ fromSolutions // machineChecks // {
   tailscale-join = import ./tailscale-join.nix { inherit pkgs stub; };
 
   github-runners = import ./github-runners.nix { inherit lib pkgs stub; };
+
+  auto-apply = import ./auto-apply.nix { inherit inputs lib pkgs; };
+
+  auto-apply-key = import ./auto-apply-key.nix { inherit pkgs; };
 
   infisical-consumers = import ./infisical-consumers.nix { inherit lib pkgs stub; };
 
