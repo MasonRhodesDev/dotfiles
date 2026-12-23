@@ -103,23 +103,74 @@ outages_of_pair() {
   echo "$count"
 }
 
-touch "$history"
-last_time='' last_result='' last_public='' last_private='' last_system=''
-IFS=$'\t' read -r last_time last_result last_public last_private last_system < <(tail -n 1 "$history") || true
+read_history() {
+  local time result past_public past_private past_system
+  last_time='' last_result='' last_public='' last_private='' last_system=''
+  missing_public='' missing_private='' missing_system=''
+  while IFS=$'\t' read -r time result past_public past_private past_system; do
+    case $result in
+      default-failed) missing_public=$past_public missing_private=$past_private missing_system=$past_system ;;
+      applied | default-set | default-replaced) missing_system='' ;;
+    esac
+    case $result in
+      default-set) ;;
+      default-replaced) if [ "$last_result" = default-failed ]; then last_result=$result; fi ;;
+      *) last_time=$time last_result=$result last_public=$past_public last_private=$past_private last_system=$past_system ;;
+    esac
+  done < "$history"
+}
 
-if [ "$last_result" = switching ] || [ "$last_result" = default-failed ]; then
+# shellcheck disable=SC2329
+fail_while_default_is_missing() {
+  read_history
+  if [ -n "$missing_system" ]; then
+    echo "$missing_system passed its checks but could not be made the boot default" >&2
+    exit 1
+  fi
+}
+
+chosen_since() {
+  local target=$1 running=$2
+  if [ "$target" = "$missing_system" ]; then return 1; fi
+  if [ "$running" = "$missing_system" ] && [ "$target" = "$last_system" ] && [[ $last_result = rolled-back* ]]; then return 1; fi
+}
+
+retry_missing_default() {
+  local running
+  running=$(readlink -f /run/current-system)
+  public=$missing_public private=$missing_private
+  if chosen_since "$(readlink -f "$profile")" "$running"; then
+    echo "the system profile no longer points at $missing_system, so it does not become the boot default"
+    record default-replaced "$missing_system"
+  elif make_default "$missing_system"; then
+    if [ "$last_result" = default-failed ] && [ "$running" = "$missing_system" ]; then
+      record applied "$missing_system"
+    else
+      record default-set "$missing_system"
+    fi
+  fi
+  read_history
+}
+
+touch "$history"
+read_history
+trap fail_while_default_is_missing EXIT
+
+if [ "$last_result" = switching ] && [ "$(readlink -f "$profile")" = "$last_system" ]; then
   public=$last_public private=$last_private
-  default=$(readlink -f "$profile")
-  if [ "$default" != "$last_system" ]; then
+  echo "an earlier run stopped after $last_system passed its checks, finishing it"
+  if make_default "$last_system"; then record applied "$last_system"; else record default-failed "$last_system"; fi
+  read_history
+else
+  if [ "$last_result" = switching ]; then
+    public=$last_public private=$last_private
+    default=$(readlink -f "$profile")
     echo "an earlier run stopped while switching to $last_system"
     roll_back "$default" "$default"
     record rolled-back "$last_system"
-    last_result=rolled-back
-  elif [ "$last_result" = switching ] || older_than_retry; then
-    echo "an earlier run stopped after $last_system passed its checks, finishing it"
-    if make_default "$last_system"; then last_result=applied; else last_result='default-failed'; fi
-    record "$last_result" "$last_system"
+    read_history
   fi
+  if [ -n "$missing_system" ]; then retry_missing_default; fi
 fi
 
 if [ -n "$AUTO_APPLY_DEPLOY_KEY" ]; then load_deploy_key; fi
@@ -129,10 +180,9 @@ private=$(head_of "$AUTO_APPLY_PRIVATE") || { echo "could not read $AUTO_APPLY_B
 
 if [ "$public $private" = "$last_public $last_private" ]; then
   case $last_result in
-    applied | rolled-back) exit 0 ;;
+    applied | rolled-back | default-replaced) exit 0 ;;
     default-failed)
-      echo "$last_system runs but could not be made the boot default" >&2
-      exit 1
+      if [ -n "$missing_system" ]; then exit 1; fi
       ;;
     rolled-back-outage)
       if ! older_than_retry || [ "$(outages_of_pair)" -gt "$AUTO_APPLY_OUTAGE_RETRIES" ]; then exit 0; fi
@@ -158,6 +208,7 @@ running=$(readlink -f /run/current-system)
 default=$(readlink -f "$profile")
 
 if [ "$system" = "$running" ] && [ "$system" = "$default" ]; then
+  if [ -n "$missing_system" ]; then record default-failed "$system"; exit 1; fi
   record applied "$system"
   exit 0
 fi
