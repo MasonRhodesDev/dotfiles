@@ -167,6 +167,8 @@ fromSolutions // machineChecks // {
 
   nixos-build-trust = decided "nixos-build-trust" (import ./nixos-build-trust.nix { inherit dot lib; });
 
+  nixos-tailscale = decided "nixos-tailscale" (import ./nixos-tailscale.nix { inherit dot lib; });
+
   home-guards = decided "home-guards" (import ./home-guards.nix { inherit dot evalHome; });
 
   services = decided "services" (import ./services.nix { inherit inputs lib; });

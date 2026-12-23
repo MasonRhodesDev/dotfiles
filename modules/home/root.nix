@@ -615,7 +615,13 @@ in
     (lib.mkIf (pkgs.stdenv.hostPlatform.isLinux && steps != { }) {
       home.packages = [ runner ];
       home.activation.dotfilesRootPending = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        if [ "$(readlink /var/lib/dotfiles/applied 2>/dev/null)" != ${runner}/bin/dotfiles-root-apply ]; then
+        onNixos() (
+          ID= ID_LIKE=
+          release=''${DOTFILES_OS_RELEASE:-/etc/os-release}
+          if [ -r "$release" ]; then . "$release"; fi
+          case " $ID $ID_LIKE " in *" nixos "*) return 0 ;; *) return 1 ;; esac
+        )
+        if ! onNixos && [ "$(readlink /var/lib/dotfiles/applied 2>/dev/null)" != ${runner}/bin/dotfiles-root-apply ]; then
           warnEcho "root steps changed and were not applied. Run: sudo ${runner}/bin/dotfiles-root-apply"
         fi
       '';

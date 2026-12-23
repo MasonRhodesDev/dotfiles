@@ -443,6 +443,14 @@ unresolved_libraries() {
   "$scan" 2>&1 || echo "the scan for libraries that foreign packages cannot load failed"
 }
 
+on_nixos() (
+  ID='' ID_LIKE=''
+  release=${DOTFILES_OS_RELEASE:-/etc/os-release}
+  # shellcheck disable=SC1090
+  if [ -r "$release" ]; then . "$release"; fi
+  case " $ID $ID_LIKE " in *" nixos "*) return 0 ;; *) return 1 ;; esac
+)
+
 root_program_changed() {
   local runner=$1/home-path/bin/dotfiles-root-apply
   [ -x "$runner" ] && [ "$(readlink /var/lib/dotfiles/applied 2>/dev/null)" != "$(readlink -f "$runner")" ]
@@ -455,7 +463,9 @@ switch_linux() {
     undo_home
     [ ! -e "$moved" ] || die "not switching until that is settled."
   fi
-  if root_program_changed "$generation"; then
+  if on_nixos; then
+    echo "dot: NixOS applies the system layer, not dot. No root steps run."
+  elif root_program_changed "$generation"; then
     root_log=$(mktemp)
     { sudo "$runner" 2>&1 >&3 | tee "$root_log" >&2; } 3>&1 || root_status=$?
     root_messages=$(grep '^dotfiles-root-apply:' "$root_log" || true)
@@ -619,7 +629,9 @@ plan_linux() {
   fi
   echo
   echo "Root program"
-  if [ ! -x "$generation/home-path/bin/dotfiles-root-apply" ]; then
+  if on_nixos; then
+    echo "  NixOS applies the system layer, not dot. No root steps run."
+  elif [ ! -x "$generation/home-path/bin/dotfiles-root-apply" ]; then
     echo "  none"
   elif root_program_changed "$generation"; then
     echo "  Differs from the one last applied. The switch runs it with sudo."

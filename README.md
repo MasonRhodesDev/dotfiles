@@ -123,7 +123,7 @@ By default every bash loads the session env, and so do the agents that start fro
 - A shell that carries an agent's variable, such as `CLAUDECODE`, loads no session key. It also drops the keys it inherited, but only while `BASH_ENV` points at the session env. Without that it keeps them, because it cannot tell them from a secret that was named for one command. So in a shell that still has `BASH_ENV`, `KEY=x bash -c ...` loses `KEY` if it is a synced name.
 - `claude` typed in a terminal starts without the keys where the `dev-slice` solution is installed, which is on Linux only. Claude started another way, such as by its path, from a script or through `claude-bedrock`, and Claude on macOS keep them in their own process, and only their shells drop them.
 - A shell that reads the login files without a terminal, such as `bash -lc` in a script or the shell behind `ssh <host> '<command>'`, loads nothing.
-- On a Linux desktop the systemd user session no longer gets the keys, so a new user service has none of them. The switch removes the keys that the sync put there and leaves every other variable alone. A service that is already running, and every agent it starts, keeps its keys until you restart the service. A service that needs a secret must fetch it by name.
+- On a Linux desktop the systemd user session no longer gets the keys, so a new user service has none of them. The switch removes the keys that the sync put there and leaves every other variable alone. While the option is on, setting one of these names in the systemd user session by hand does not last: the sync removes every name that `~/.config/dotfiles/env.sh` holds or has held since the sync last started. A service that is already running, and every agent it starts, keeps its keys until you restart the service. A service that needs a secret must fetch it by name.
 - An agent that sets none of the known variables counts as you. The older `@mariozechner/pi-coding-agent`, which sets only `PI_CODING_AGENT`, is one.
 - Your own terminals load the session env as before, unless they inherit an agent's variable. A window in a tmux server that an agent started does inherit it, so it has no session keys.
 
@@ -167,7 +167,7 @@ or, from the owner's desktop:
 nixos-rebuild switch --flake <flake>#<name> --target-host root@<host>
 ```
 
-The home-manager side of the same machine stays on `dot switch`, run as the owner. Owner and CI users are separate accounts with their own groups and 700 homes. Rootless Docker is per user: `ciUser.rootlessDocker` (on by default) and `owner.rootlessDocker` (off by default) each start a daemon with its own socket and data. There is no docker group and no root Docker, so neither user can reach the other's containers.
+The home-manager side of the same machine stays on `dot switch`, run as the owner. On NixOS, dot runs no root steps, so a NixOS desktop or laptop must set the roaming firewall, the tailnet roaming hook and the screen lock's PAM file (`/etc/pam.d/hyprlock`) in its own host modules before it is used. A NixOS machine must also set `dotfiles.nixos.tailscale.ownerIsOperator = true` for its owner to be the tailscale operator. Owner and CI users are separate accounts with their own groups and 700 homes. Rootless Docker is per user: `ciUser.rootlessDocker` (on by default) and `owner.rootlessDocker` (off by default) each start a daemon with its own socket and data. There is no docker group and no root Docker, so neither user can reach the other's containers.
 
 ### Builds from another machine
 
