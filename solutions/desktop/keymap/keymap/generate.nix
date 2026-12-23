@@ -42,7 +42,7 @@ let
   bound = lib.filter (b: b ? does) keymap;
   taken = lib.filter viaSuper bound;
   direct = lib.filter (b: !viaSuper b) bound;
-  onAppleKey = lib.filter (b: b ? mac && b.mac ? run) keymap;
+  onAppleKey = lib.filter (b: b ? mac && (b.mac ? run || b.mac ? press)) keymap;
   fnRule = b:
     let p = parse b.mac.chord; in
     { key = appleKeys.${p.key}.name or (remapKey p.key); mods = lib.sort lib.lessThan (map lib.toLower p.mods); };
@@ -58,6 +58,7 @@ let
 
   shellCommand = command: [ "/bin/bash" "-c" command ];
   actionOf = b: if b.does ? run then { run = shellCommand b.does.run; } else b.does;
+  fnAction = b: if b.mac ? press then { inherit (b.mac) press; } else { run = shellCommand b.mac.run; };
   chordRule = b: let p = parse b.hypr; in
     { key = remapKey p.key; mods = remapMods p.mods; desc = "${b.desc} (${b.hypr})"; } // actionOf b;
 
@@ -65,7 +66,7 @@ let
     inherit path terminals;
     ctrlToCmd = "abcdefghijklmnopqrstuvwxyz";
     super = map chordRule taken;
-    fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; run = shellCommand b.mac.run; } // onRelease b) onAppleKey
+    fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; } // fnAction b // onRelease b) onAppleKey
       ++ map chordRule direct;
     appleKeys = {
       keyCodes = lib.listToAttrs (map (k: lib.nameValuePair (toString k.keyCode) k.name) (lib.filter (k: k ? keyCode) (lib.attrValues appleKeys)));
@@ -182,7 +183,7 @@ let
 
   fnCase = b:
     let rule = fnRule b; in
-    { name = b.mac.chord; key = (parse b.mac.chord).key; cmd = lib.elem "cmd" rule.mods; shift = lib.elem "shift" rule.mods; ctrl = lib.elem "ctrl" rule.mods; alt = lib.elem "alt" rule.mods; what = "run"; arg = shellCommand b.mac.run; } // onRelease b;
+    { name = b.mac.chord; key = (parse b.mac.chord).key; cmd = lib.elem "cmd" rule.mods; shift = lib.elem "shift" rule.mods; ctrl = lib.elem "ctrl" rule.mods; alt = lib.elem "alt" rule.mods; what = lib.head (lib.attrNames (fnAction b)); arg = lib.head (lib.attrValues (fnAction b)); } // onRelease b;
 
   chordCase = b:
     let rule = chordRule b; what = lib.head (lib.attrNames b.does); in

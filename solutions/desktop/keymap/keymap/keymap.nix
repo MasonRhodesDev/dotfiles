@@ -11,6 +11,7 @@ let
   mouse = hypr: desc: onMac: { inherit hypr desc onMac; };
   fnKey = hypr: desc: chord: run: { inherit hypr desc; mac = { inherit chord run; }; };
   macKey = chord: desc: run: { inherit desc; mac = { inherit chord run; }; };
+  macPress = chord: desc: does: { inherit desc; mac = { inherit chord; } // does; };
   stock = chord: desc: does: { inherit desc; mac = { inherit chord does; }; };
   workspaces = builtins.genList (i: toString (i + 1)) 9;
   half = { left = "left"; right = "right"; up = "top"; down = "bottom"; };
@@ -80,7 +81,7 @@ in
   (skip "XF86MonBrightnessDown" "Media: Brightness down" media)
   (mouse "SUPER + mouse:272" "Windows: Drag window (mouse)" "anywhere in the window; a click without a drag reaches the app")
   (mouse "SUPER + mouse:273" "Windows: Resize window (mouse)" "from the nearest corner; a click without a drag reaches the app")
-  (stock "F4" "Apps: App launcher (Spotlight key)" "Spotlight")
+  (macPress "F4" "Apps: App launcher (Spotlight key)" (press "space" leftCmd))
   (macKey "CMD + F1" "System: Keyboard backlight down" (backlight "-0.0625"))
   (macKey "CMD + F2" "System: Keyboard backlight up" (backlight "0.0625"))
   (stock "F5" "System: Dictation" "macOS dictation")

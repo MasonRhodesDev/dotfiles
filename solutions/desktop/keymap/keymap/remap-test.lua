@@ -136,7 +136,8 @@ for _, case in ipairs(cases.fn) do
   if case.release then
     expect(case.name .. ": its key-up runs the release command", engine, on({ down = false }), "run", case.release)
   else
-    expect(case.name .. ": its key-up is swallowed", engine, on({ down = false }), "swallow")
+    local letGo = case.what == "press" and "press" or "swallow"
+    expect(case.name .. ": the app never sees the key let go", engine, on({ down = false }), letGo, case.what == "press" and case.arg or nil)
   end
   expect(case.name .. ": the next key-up passes", engine, on({ down = false }), "pass")
   expect(case.name .. ": pressed again, it acts again", engine, on(), case.what, case.arg)
