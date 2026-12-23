@@ -62,6 +62,7 @@ function M.new(windows, actions, held, ignore)
   end
 
   local function begin(event)
+    actions.stopSettling()
     local entry = target(current.origin)
     if not entry then
       current.mode = "plain"
@@ -129,8 +130,11 @@ function M.new(windows, actions, held, ignore)
     if not held.left or ignore(event) then return false end
     local flags = event:getFlags()
     if not flags.cmd or held.right or flags.ctrl or flags.alt or flags.shift then return false end
-    if current then return false end
     local button = type == types.leftMouseDown and "left" or "right"
+    if current then
+      if current.mode == "plain" or current.button ~= button then return false end
+      finish()
+    end
     current = { button = button, down = event:copy(), origin = event:location() }
     gesture.press(current.origin)
     drag.motion:start()

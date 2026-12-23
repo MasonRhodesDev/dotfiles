@@ -25,9 +25,18 @@ function M.element(entry)
   end
 end
 
+local settling
+
+function M.stopSettling()
+  if settling then settling:stop() end
+  settling = nil
+end
+
+local function plain(f) return { x = f.x, y = f.y, w = f.w, h = f.h } end
+
 function M.new(windows)
   local actions = {}
-  local beforeFill = {}
+  local fills = {}
 
   function actions.focus(direction)
     local current = hs.window.focusedWindow()
@@ -38,11 +47,18 @@ function M.new(windows)
       if real and not (current and entry.id == current:id()) then others[#others + 1] = entry end
     end
     local target = windows.toward(direction, from, others)
-    local window = target and M.element(target)
-    if window then window:focus() end
+    while target do
+      local window = M.element(target)
+      if window then window:focus() return end
+      for i, entry in ipairs(others) do
+        if entry == target then table.remove(others, i) break end
+      end
+      target = windows.toward(direction, from, others)
+    end
   end
 
   function actions.tile(direction)
+    M.stopSettling()
     local window = hs.window.focusedWindow()
     if not window or window:isFullScreen() then return end
     local half = windows.half(direction, window:screen():frame())
@@ -53,22 +69,26 @@ function M.new(windows)
       window:setFrame(half, 0)
       return
     end
-    actions.settling = hs.timer.doAfter(0.4, function()
+    settling = hs.timer.doAfter(0.4, function()
       if not windows.close(window:frame(), half) then window:setFrame(half, 0) end
     end)
   end
 
   function actions.fill()
+    M.stopSettling()
     local window = hs.window.focusedWindow()
     if not window or window:isFullScreen() then return end
     local frame, screen, id = window:frame(), window:screen():frame(), window:id()
-    if windows.close(frame, screen) then
-      if beforeFill[id] then window:setFrame(beforeFill[id], 0) end
-      beforeFill[id] = nil
+    local fill = fills[id]
+    fills[id] = nil
+    if fill and (windows.close(frame, fill.after) or windows.close(frame, screen)) then
+      window:setFrame(fill.before, 0)
       return
     end
-    beforeFill[id] = { x = frame.x, y = frame.y, w = frame.w, h = frame.h }
+    if windows.close(frame, screen) then return end
+    local before = plain(frame)
     window:setFrame(screen, 0)
+    fills[id] = { before = before, after = plain(window:frame()) }
   end
 
   function actions.quit()

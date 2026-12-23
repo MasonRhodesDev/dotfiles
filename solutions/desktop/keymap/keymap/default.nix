@@ -85,11 +85,14 @@
         cp ${./remap.lua} run/remap.lua
         cp ${./windows.lua} run/windows.lua
         cp ${./actions.lua} run/actions.lua
+        cp ${./drag.lua} run/drag.lua
         cp "$configPath" run/config.lua
         cp "$casesPath" run/cases.lua
         lua ${./remap-test.lua} run | tee $out
         lua ${./windows-test.lua} run | tee -a $out
-        luac -p ${./init.lua} ${./drag.lua}
+        lua ${./actions-test.lua} run | tee -a $out
+        lua ${./drag-test.lua} run | tee -a $out
+        luac -p ${./init.lua}
       '';
 
     keymap-parity = pkgs.runCommand "keymap-parity"
