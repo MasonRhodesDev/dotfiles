@@ -21,4 +21,5 @@
     BEDROCK_AIP_HAIKU = "arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/example-haiku";
   };
   private.buildHost = "build-host.example.invalid";
+  private.updateNotice = true;
 }

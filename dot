@@ -116,6 +116,42 @@ realise() {
   esac
 }
 
+state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles
+applied=$state/applied
+behind_notice=$state/behind
+
+remote_head() {
+  local line
+  line=$(GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=10} git ls-remote --exit-code "$1" HEAD) || return 1
+  echo "${line%%[[:space:]]*}"
+}
+
+record_applied() {
+  local public
+  public=$(git -C "$flake" rev-parse HEAD 2>/dev/null) || return 0
+  mkdir -p "$state"
+  printf '%s\n' "$public" "$(nix_eval lib.privateRevision --raw)" "$flake" > "$applied"
+  rm -f "$behind_notice"
+}
+
+behind() {
+  local public private_applied latest
+  [ -e "$applied" ] || die "no switch has recorded what it applied here. Run 'dot switch' once."
+  { read -r public; read -r private_applied || true; } < "$applied"
+  latest=$(remote_head "$(git -C "$flake" remote get-url origin)") || die "cannot reach the origin of $flake."
+  if [ "$latest" != "$public" ] && ! git -C "$flake" merge-base --is-ancestor "$latest" "$public" 2>/dev/null; then
+    echo "dotfiles: this machine runs ${public:0:12} and the remote is at ${latest:0:12}. Run: git -C $flake pull && $flake/dot switch"
+  fi
+  if [ -n "$private_applied" ] && [[ $private == git+* ]]; then
+    latest=$(remote_head "$(sed 's/^git+//; s/?.*//' <<< "$private")") || die "cannot reach $private."
+    if [ "$latest" != "$private_applied" ]; then
+      echo "dotfiles: this machine runs ${private_applied:0:12} of the private repo and the remote is at ${latest:0:12}. Run: $flake/dot switch"
+    fi
+  fi
+}
+
+if [ "$command" = behind ]; then behind; exit; fi
+
 [ -z "$build_host" ] || send_flake
 
 list_traits() {
@@ -153,7 +189,6 @@ EOF
     ;;
 esac
 
-state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles
 moved=$state/moved
 linked=$state/linked
 made=$state/made
@@ -662,6 +697,7 @@ case $command in
       switch-*) show_warnings "$out"; unresolved_libraries "$out" | sed 's/^/dot: warning: /' >&2; switch_linux "$out" ;;
       plan-*) plan_linux "$out" ;;
     esac
+    [ "$command" = plan ] || record_applied
     ;;
-  *) die "unknown command '$command'. Commands: switch, plan, secrets, build, show, why, check." ;;
+  *) die "unknown command '$command'. Commands: switch, plan, secrets, build, show, why, behind, check." ;;
 esac
