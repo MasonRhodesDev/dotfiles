@@ -1,11 +1,14 @@
 {
   name = "Session env";
-  description = "One file, ~/.config/dotfiles/env.sh (0600), that every bash reads: the provider's whole env project, when the machine has one, plus each declared session credential resolved through the credential chain, rewritten when either changes. On a Linux desktop the keys reach the systemd user session by name, never by value on a command line.";
+  description = "One file, ~/.config/dotfiles/env.sh (0600), that every bash reads: the provider's whole env project, when the machine has one, plus each declared session credential resolved through the credential chain, rewritten when either changes. On a Linux desktop the keys reach the systemd user session by name, never by value on a command line. With private.agentsNameSecrets, a shell that carries an agent's variable and a login shell without a terminal load none of it. An agent's shell also drops the keys it inherited, but only while BASH_ENV points at the file.";
   platforms = [ "linux" "darwin" ];
 
   home = { config, lib, pkgs, machine, ... }:
     let
       wanted = lib.mapAttrs (_: c: c.deliver.session) (lib.filterAttrs (_: c: c.deliver.session != null) config.dotfiles.credentials);
+      agent = lib.concatMapStrings (name: "\${${name}:+x}")
+        [ "ORCA_SHELL_PATH_PROBE" "ORCA_AGENT_SESSION_ID" "CLAUDECODE" "AI_AGENT" "CODEX_THREAD_ID" "OPENCODE" ];
+      switch = ".config/dotfiles/agents-name-secrets";
       mode = if pkgs.stdenv.hostPlatform.isLinux && !machine.traits.headless then "import" else "file-only";
     in
     {
@@ -13,7 +16,7 @@
         description = "Write ~/.config/dotfiles/env.sh from the provider's env project and the declared session credentials";
         command = [
           "${pkgs.python3}/bin/python3"
-          "${./session-env.py}"
+          "${pkgs.replaceVars ./session-env.py { inherit agent; switch = "\${HOME-}/${switch}"; }}"
           (if config.dotfiles.sessionSource == null then "-" else "${config.dotfiles.sessionSource}")
           "${config.dotfiles.credential}/bin/dotfiles-credential"
           "${pkgs.writeText "session-credentials.json" (builtins.toJSON wanted)}"
@@ -27,8 +30,14 @@
         };
       };
 
+      home.file.${switch} = lib.mkIf (machine.private.agentsNameSecrets or false) { text = ""; };
+
       home.file.".bashrc.d/zz-dotfiles-env.bashrc" = lib.mkIf (lib.elem "bash" machine.enabled) { text = ''
         __dotfiles_env_file=$HOME/.config/dotfiles/env.sh
+        if [ -e "$HOME/${switch}" ] && { [ -n "${agent}" ] || [ ! -t 0 ]; }; then
+            if [ -n "${agent}" ] && [ -r "$__dotfiles_env_file" ]; then . "$__dotfiles_env_file"; fi
+            return 0
+        fi
         export BASH_ENV=$__dotfiles_env_file
 
         __dotfiles_env_reload() {
