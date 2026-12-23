@@ -138,6 +138,73 @@ pkgs.runCommand "check-github-runners" { } ''
     && grep -q -- "--name $(literal "$RUNNER_CONTAINER")-register --volume $(literal "$TMPDIR/state:/state") --env " "$log/calls" \
     || fail "a token registers with /state writable, on stdin only, deletes the file, then runs: exits $status with $(runs) runs"
 
+  rollout_fakes=$TMPDIR/rollout-fakes
+  mkdir -p "$rollout_fakes"
+  cat > "$rollout_fakes/docker" <<'EOF'
+  #!${pkgs.runtimeShell}
+  echo "docker $*" >> "$LOG/calls"
+  failing=$(cat "$LOG/failing")
+  case "$*" in
+    "container inspect"* | "container ls"* | top*)
+      [ -e "$LOG/restarted" ] || [ "$failing" = 0 ] || [[ "$*" != $(cat "$LOG/failing-command")* ]] || {
+        echo $((failing - 1)) > "$LOG/failing"
+        echo "Cannot connect to the Docker daemon" >&2
+        exit 1
+      } ;;
+  esac
+  case $1 in
+    container)
+      id=$(cat "$LOG/container")
+      if [ "$2" = ls ]; then echo "github-runner-x $id"; else echo "$id"; fi ;;
+    top)
+      polls=$(cat "$LOG/job-polls")
+      [ "$polls" = 0 ] || { echo $((polls - 1)) > "$LOG/job-polls"; echo "7 /home/runner/bin/Runner.Worker"; }
+      echo "1 /home/runner/bin/Runner.Listener" ;;
+    logs) echo "Listening for Jobs" ;;
+  esac
+  EOF
+  cat > "$rollout_fakes/systemctl" <<'EOF'
+  #!${pkgs.runtimeShell}
+  case "$*" in
+    *"ActiveState"*) echo active ;;
+    *"MainPID"*) if [ -e "$LOG/restarted" ] || [[ "$*" == *docker.service ]]; then cat "$LOG/current-pid"; else cat "$LOG/old-pid"; fi ;;
+    "--user restart github-runner-x.service")
+      cat "$LOG/job-polls" > "$LOG/restarted"
+      echo second > "$LOG/container" ;;
+  esac
+  EOF
+  printf '#!${pkgs.runtimeShell}\n' > "$rollout_fakes/sleep"
+  printf '#!${pkgs.runtimeShell}\n' > "$rollout_fakes/github-runner-image"
+  chmod +x "$rollout_fakes"/*
+  DOTFILES_DEFINITION=current ${pkgs.coreutils}/bin/sleep 600 & current_pid=$!
+  DOTFILES_DEFINITION=earlier ${pkgs.coreutils}/bin/sleep 600 & old_pid=$!
+
+  rollout() {
+    start
+    : > "$log/err"
+    echo "$1" > "$log/failing"
+    echo "$2" > "$log/failing-command"
+    echo 40 > "$log/job-polls"
+    echo first > "$log/container"
+    echo $current_pid > "$log/current-pid"
+    echo $old_pid > "$log/old-pid"
+    status=0
+    LOG=$log STATE_DIRECTORY=$TMPDIR/state PATH="$rollout_fakes:$PATH" ROLLOUT_RUNNERS=github-runner-x.service=current \
+      ROLLOUT_DOCKER_DEFINITION=current ROLLOUT_REGISTER_TIMEOUT=30 \
+      ${pkgs.coreutils}/bin/timeout 120 ${pkgs.runtimeShell} -o errexit -o nounset -o pipefail ${../modules/nixos/github-runners/rollout.sh} > "$log/err" 2>&1 || status=$?
+  }
+  for command in container top; do
+    for errors in 0 5; do
+      rollout $errors $command
+      [ "$status" = 0 ] && [ "$(cat "$log/restarted")" = 0 ] \
+        || fail "docker $command fails $errors times during a job: the rollout exits $status and restarts with $(cat "$log/restarted" 2>&1) polls of the job left"
+    done
+    rollout 100000 $command
+    [ "$status" != 0 ] && [ "$status" != 124 ] && [ ! -e "$log/restarted" ] && grep -q "did not say whether" "$log/err" \
+      || fail "docker $command never answers: the rollout exits $status, wants a reported failure with no restart"
+  done
+  kill $current_pid $old_pid
+
   home=$TMPDIR/home
   state=$TMPDIR/container-state
   inside=$TMPDIR/inside

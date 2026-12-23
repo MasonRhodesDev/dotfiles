@@ -123,6 +123,8 @@ fromSolutions // machineChecks // {
 
   auto-apply = import ./auto-apply.nix { inherit inputs lib pkgs; };
 
+  auto-apply-outcomes = import ./auto-apply-outcomes.nix { inherit pkgs; };
+
   auto-apply-key = import ./auto-apply-key.nix { inherit pkgs; };
 
   infisical-consumers = import ./infisical-consumers.nix { inherit lib pkgs stub; };

@@ -1,6 +1,7 @@
 profile=/nix/var/nix/profiles/system
 history=$STATE_DIRECTORY/history
 public='' private=''
+unreachable=2
 
 record() {
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date --utc +%FT%TZ)" "$1" "$public" "$private" "${2:--}" >> "$history"
@@ -13,8 +14,17 @@ head_of() {
   printf '%s\n' "${revision%%[[:space:]]*}"
 }
 
+reachable() {
+  local tries
+  for tries in 1 2 3 4 5 6; do
+    if head_of "$AUTO_APPLY_FLAKE" >/dev/null && head_of "$AUTO_APPLY_PRIVATE" >/dev/null; then return 0; fi
+    if [ "$tries" != 6 ]; then sleep 10; fi
+  done
+  return 1
+}
+
 load_deploy_key() {
-  local token folder=${AUTO_APPLY_DEPLOY_KEY%/*} key=${AUTO_APPLY_DEPLOY_KEY##*/} held
+  local errors=$HOME/infisical-errors token folder=${AUTO_APPLY_DEPLOY_KEY%/*} key=${AUTO_APPLY_DEPLOY_KEY##*/} held
   if [ ! -r "$AUTO_APPLY_IDENTITY" ]; then
     echo "$AUTO_APPLY_IDENTITY does not exist, so there is no way to read the private repository. Nothing to do."
     exit 0
@@ -23,9 +33,14 @@ load_deploy_key() {
   install -m 600 "$AUTO_APPLY_IDENTITY" "$HOME/.config/infisical/machine.env"
   token=$("$AUTO_APPLY_LOGIN")
   if ! held=$(INFISICAL_TOKEN=$token timeout 30 infisical export --format=json --silent \
-    --projectId "$AUTO_APPLY_PROJECT" --env "$AUTO_APPLY_ENVIRONMENT" --path "${folder:-/}" 2>/dev/null); then
-    echo "Infisical accepted the login but has no ${folder:-/} this identity can read. Nothing to do."
-    exit 0
+    --projectId "$AUTO_APPLY_PROJECT" --env "$AUTO_APPLY_ENVIRONMENT" --path "${folder:-/}" 2> "$errors"); then
+    if tr -s '[:space:]' ' ' < "$errors" | grep -q "Folder with path .* not found"; then
+      echo "Infisical has no folder ${folder:-/}, so there is no way to read the private repository. Nothing to do."
+      exit 0
+    fi
+    echo "could not read ${folder:-/} from Infisical: it is unreachable, or it refused this identity" >&2
+    grep -e "Response Code" -e "Message" "$errors" >&2 || true
+    exit 1
   fi
   (umask 077; jq -r --arg key "$key" '.[] | select((.key // .secretKey) == $key) | (.value // .secretValue)' <<< "$held" > "$HOME/deploy-key")
   unset held token
@@ -48,21 +63,17 @@ failing_units() {
 }
 
 healthy() {
-  local before=$1 broken check=/etc/auto-apply/health-check tries
+  local before=$1 broken check=/etc/auto-apply/health-check
   sleep "$AUTO_APPLY_SETTLE"
   broken=$(comm -13 <(printf '%s\n' "$before") <(failing_units))
   if [ -n "$broken" ]; then
     echo "these units fail now and did not before: ${broken//$'\n'/ }" >&2
     return 1
   fi
-  for tries in 1 2 3 4 5 6; do
-    if head_of "$AUTO_APPLY_FLAKE" >/dev/null && head_of "$AUTO_APPLY_PRIVATE" >/dev/null; then break; fi
-    if [ "$tries" = 6 ]; then
-      echo "the repositories can no longer be reached" >&2
-      return 1
-    fi
-    sleep 10
-  done
+  if ! reachable; then
+    echo "the repositories can no longer be reached" >&2
+    return "$unreachable"
+  fi
   if [ -x "$check" ] && ! timeout 300 "$check"; then
     echo "$check failed" >&2
     return 1
@@ -74,31 +85,40 @@ make_default() {
 }
 
 roll_back() {
-  local system=$1 running=$2 default=$3
+  local running=$1 default=$2
   echo "rolling back to $running" >&2
   activate "$running" || echo "the rollback to $running did not activate cleanly" >&2
   if [ "$(readlink -f "$profile")" != "$default" ]; then
     make_default "$default" || echo "$default could not be made the boot default again" >&2
   fi
-  record rolled-back "$system"
+}
+
+older_than_retry() { [ $(($(date +%s) - $(date --date "$last_time" +%s))) -ge "$AUTO_APPLY_RETRY" ]; }
+
+outages_of_pair() {
+  local result past_public past_private count=0
+  while IFS=$'\t' read -r _ result past_public past_private _; do
+    if [ "$result $past_public $past_private" = "rolled-back-outage $public $private" ]; then count=$((count + 1)); fi
+  done < "$history"
+  echo "$count"
 }
 
 touch "$history"
 last_time='' last_result='' last_public='' last_private='' last_system=''
 IFS=$'\t' read -r last_time last_result last_public last_private last_system < <(tail -n 1 "$history") || true
 
-if [ "$last_result" = switching ]; then
+if [ "$last_result" = switching ] || [ "$last_result" = default-failed ]; then
   public=$last_public private=$last_private
   default=$(readlink -f "$profile")
-  if [ "$default" = "$last_system" ]; then
-    echo "an earlier run stopped after $last_system passed its checks, finishing it"
-    make_default "$last_system"
-    record applied "$last_system"
-    last_result=applied
-  else
+  if [ "$default" != "$last_system" ]; then
     echo "an earlier run stopped while switching to $last_system"
-    roll_back "$last_system" "$default" "$default"
+    roll_back "$default" "$default"
+    record rolled-back "$last_system"
     last_result=rolled-back
+  elif [ "$last_result" = switching ] || older_than_retry; then
+    echo "an earlier run stopped after $last_system passed its checks, finishing it"
+    if make_default "$last_system"; then last_result=applied; else last_result=default-failed; fi
+    record "$last_result" "$last_system"
   fi
 fi
 
@@ -110,8 +130,15 @@ private=$(head_of "$AUTO_APPLY_PRIVATE") || { echo "could not read $AUTO_APPLY_B
 if [ "$public $private" = "$last_public $last_private" ]; then
   case $last_result in
     applied | rolled-back) exit 0 ;;
+    default-failed)
+      echo "$last_system runs but could not be made the boot default" >&2
+      exit 1
+      ;;
+    rolled-back-outage)
+      if ! older_than_retry || [ "$(outages_of_pair)" -gt "$AUTO_APPLY_OUTAGE_RETRIES" ]; then exit 0; fi
+      ;;
     building | build-failed)
-      if [ $(($(date +%s) - $(date --date "$last_time" +%s))) -lt "$AUTO_APPLY_RETRY" ]; then exit 0; fi
+      if ! older_than_retry; then exit 0; fi
       ;;
   esac
 fi
@@ -135,11 +162,25 @@ if [ "$system" = "$running" ] && [ "$system" = "$default" ]; then
   exit 0
 fi
 
+if ! reachable; then
+  echo "the repositories cannot be reached, so a switch could not be checked now" >&2
+  record postponed "$system"
+  exit 1
+fi
+
 failing=$(failing_units)
 record switching "$system"
-if activate "$system" && healthy "$failing" && make_default "$system"; then
+verdict=0
+if activate "$system"; then healthy "$failing" || verdict=$?; else verdict=1; fi
+if [ "$verdict" = 0 ] && make_default "$system"; then
   record applied "$system"
   exit 0
 fi
-roll_back "$system" "$running" "$default"
+roll_back "$running" "$default"
+if [ "$verdict" = "$unreachable" ] && ! reachable; then
+  echo "the repositories cannot be reached from $running either, so the network is at fault" >&2
+  record rolled-back-outage "$system"
+else
+  record rolled-back "$system"
+fi
 exit 1

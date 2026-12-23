@@ -10,6 +10,7 @@ let
       export)
         [ "$INFISICAL_TOKEN" = fixture-token ] || exit 1
         [ "$*" = "export --format=json --silent --projectId example-project --env example-env --path /auto-apply" ] || exit 1
+        if [ -e "$FAKE/export-error" ]; then cat "$FAKE/export-error" >&2; exit 1; fi
         cat "$FAKE/folder.json" ;;
     esac
   '';
@@ -38,7 +39,14 @@ pkgs.runCommand "check-auto-apply-key" { nativeBuildInputs = [ fakeInfisical fak
 
   inert "no identity"
   printf 'INFISICAL_CLIENT_ID=fixture-id\nINFISICAL_CLIENT_SECRET=fixture-secret\n' > $FAKE/machine.env
+  { echo "Response Code: 404 Not Found"; echo "Message: Folder with path '/auto-apply' in environment with slug 'example-env' not found"; } > $FAKE/export-error
   inert "no folder in Infisical"
+  for error in "error: dial tcp: lookup example.invalid: no such host" "Response Code: 403 Forbidden" "Response Code: 404 Not Found"; do
+    echo "$error" > $FAKE/export-error
+    apply
+    [ "$status" != 0 ] && [ ! -e $FAKE/ssh ] && ! grep -q "Nothing to do" $FAKE/said || fail "an export that fails with '$error' looks like success"
+  done
+  rm $FAKE/export-error
   echo '[{"key": "OTHER", "value": "x"}]' > $FAKE/folder.json
   inert "no such secret in the folder"
 
