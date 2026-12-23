@@ -56,7 +56,12 @@ in
     retrySec = mkOption {
       type = types.ints.positive;
       default = 3600;
-      description = "How long to wait before building a pair again after its build failed. A pair that was rolled back is never tried again.";
+      description = "How long to wait before building a pair again after its build failed. The same wait applies to a pair that was rolled back for a network outage. A pair that was rolled back for another reason is never tried again.";
+    };
+    outageRetries = mkOption {
+      type = types.ints.unsigned;
+      default = 3;
+      description = "How many times to try a pair again that was rolled back while the repositories were out of reach from the previous system too.";
     };
     settleSec = mkOption {
       type = types.ints.unsigned;
@@ -130,6 +135,7 @@ in
         AUTO_APPLY_BRANCH = cfg.branch;
         AUTO_APPLY_MACHINE = machine.name;
         AUTO_APPLY_RETRY = toString cfg.retrySec;
+        AUTO_APPLY_OUTAGE_RETRIES = toString cfg.outageRetries;
         AUTO_APPLY_SETTLE = toString cfg.settleSec;
         AUTO_APPLY_MAX_JOBS = toString cfg.maxJobs;
         AUTO_APPLY_CORES = toString cfg.cores;

@@ -10,19 +10,39 @@ started_with() {
   { tr '\0' '\n' < "/proc/$pid/environ" | sed -n 's/^DOTFILES_DEFINITION=//p'; } 2>/dev/null || true
 }
 
-container_of() { docker container inspect --format '{{.Id}}' "${1%.service}" 2>/dev/null || true; }
+container_of() {
+  local listed name id
+  listed=$(timeout 15 docker container ls --no-trunc --format '{{.Names}} {{.ID}}') || return 1
+  while read -r name id; do
+    if [ "$name" = "${1%.service}" ]; then echo "$id"; fi
+  done <<< "$listed"
+}
 
-has_job() {
+activity_of() {
   local container processes
-  container=$(container_of "$1")
-  [ -n "$container" ] || return 1
-  processes=$(docker top "$container" -eo pid,args 2>/dev/null) || return 1
-  [[ $processes == *Runner.Worker* ]]
+  container=$(container_of "$1") || return 1
+  if [ -z "$container" ]; then echo idle; return 0; fi
+  processes=$(timeout 15 docker top "$container" -eo pid,args) || return 1
+  if [[ $processes == *Runner.Worker* ]]; then echo busy; else echo idle; fi
 }
 
 wait_until_idle() {
-  if has_job "$1"; then echo "$1 is running a job, waiting for it to finish"; fi
-  while has_job "$1"; do sleep 2; done
+  local unit=$1 unanswered=0 announced='' activity
+  while true; do
+    if activity=$(activity_of "$unit"); then
+      unanswered=0
+      if [ "$activity" = idle ]; then return 0; fi
+      if [ -z "$announced" ]; then echo "$unit is running a job, waiting for it to finish"; fi
+      announced=yes
+    else
+      unanswered=$((unanswered + 1))
+      if [ "$unanswered" -ge 30 ]; then
+        echo "Docker did not say whether $unit runs a job, $unanswered times in a row. Leaving the remaining runners as they are." >&2
+        exit 1
+      fi
+    fi
+    sleep 2
+  done
 }
 
 wait_until_registered() {
@@ -32,7 +52,7 @@ wait_until_registered() {
       inactive) echo "$unit has no registration to run with"; return 0 ;;
       failed) return 1 ;;
     esac
-    container=$(container_of "$unit")
+    container=$(container_of "$unit") || container=''
     if [ -n "$container" ] && [ "$container" != "$previous" ] \
       && [[ $(docker logs "$container" 2>&1 || true) == *"Listening for Jobs"* ]]; then
       echo "$unit is registered and listening"
@@ -68,7 +88,7 @@ for runner in "${runners[@]}"; do
     esac
   fi
   wait_until_idle "$unit"
-  previous=$(container_of "$unit")
+  previous=$(container_of "$unit") || { echo "Docker did not name the container of $unit" >&2; exit 1; }
   echo "$runner" > "$attempt"
   echo "restarting $unit"
   systemctl --user restart "$unit"
