@@ -32,17 +32,21 @@ in
           --set '/space\..*/' background.color=$pill
         ${sketchybar} --trigger aerospace_workspace_change --trigger caffeine_refresh
       '';
-      workspace = pkgs.writeShellScript "sketchybar-workspace" ''
+      spaces = pkgs.writeShellScript "sketchybar-spaces" ''
         . ${palette}
-        sid=$1
         focused=''${FOCUSED_WORKSPACE:-$(${aerospace} list-workspaces --focused)}
-        if [ "$sid" = "$focused" ]; then
-          ${sketchybar} --set "$NAME" drawing=on background.drawing=on label.color=$text
-        elif [ -n "$(${aerospace} list-windows --workspace "$sid" 2>/dev/null)" ]; then
-          ${sketchybar} --set "$NAME" drawing=on background.drawing=off label.color=$muted
-        else
-          ${sketchybar} --set "$NAME" drawing=off
-        fi
+        occupied=" $(${aerospace} list-workspaces --monitor all --empty no | tr '\n' ' ') "
+        args=()
+        for sid in ${lib.concatStringsSep " " workspaces}; do
+          if [ "$sid" = "$focused" ]; then
+            args+=(--set "space.$sid" drawing=on background.drawing=on label.color=$text)
+          elif [ "''${occupied#* $sid }" != "$occupied" ]; then
+            args+=(--set "space.$sid" drawing=on background.drawing=off label.color=$muted)
+          else
+            args+=(--set "space.$sid" drawing=off)
+          fi
+        done
+        ${sketchybar} "''${args[@]}"
       '';
       frontApp = pkgs.writeShellScript "sketchybar-front-app" ''
         case $SENDER in
@@ -112,11 +116,11 @@ in
           sketchybar --add item theme left --set theme drawing=off script="${theme}" --subscribe theme theme_change
           ${lib.concatMapStrings (sid: ''
             sketchybar --add item space.${sid} left \
-              --subscribe space.${sid} aerospace_workspace_change \
               --set space.${sid} label=${sid} width=28 align=center label.font="SF Pro:Semibold:13.0" padding_right=2 \
-                click_script="${aerospace} workspace ${sid}" \
-                script="${workspace} ${sid}"
+                click_script="${aerospace} workspace ${sid}"
           '') workspaces}
+          sketchybar --add item spaces left --set spaces drawing=off script="${spaces}" \
+            --subscribe spaces aerospace_workspace_change
           sketchybar --add item front_app left \
             --subscribe front_app front_app_switched mouse.clicked \
             --set front_app padding_left=12 label.font="SF Pro:Bold:13.0" script="${frontApp}"
