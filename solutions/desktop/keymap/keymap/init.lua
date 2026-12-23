@@ -18,13 +18,14 @@ end):start()
 
 local running = {}
 local run = remap.runner(function(argv, done)
-  local args = { "PATH=" .. config.path }
-  for _, arg in ipairs(argv) do args[#args + 1] = arg end
   local task
-  task = hs.task.new("/usr/bin/env", function()
+  task = hs.task.new(argv[1], function()
     running[task] = nil
     done()
-  end, args)
+  end, { table.unpack(argv, 2) })
+  local env = task:environment()
+  env.PATH = config.path
+  task:setEnvironment(env)
   running[task] = true
   if not task:start() then
     running[task] = nil
