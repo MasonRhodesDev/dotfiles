@@ -1,11 +1,10 @@
 let
   height = 32;
-  colors = { bar = "0xff19120c"; text = "0xffefe0d6"; active = "0xffffb77a"; };
   workspaces = map toString (builtins.genList (i: i + 1) 10) ++ [ "S" ];
 in
 {
   name = "Status bar";
-  description = "Linux: waybar with workspace buttons. darwin: SketchyBar in place of the hidden menu bar, with AeroSpace workspaces, the front app, a keep-awake toggle, volume, battery and clock.";
+  description = "Linux: waybar with workspace buttons. darwin: SketchyBar in place of the hidden menu bar, styled like it: SF Pro text and SF Symbols, a translucent blurred background whose colors follow light and dark mode, AeroSpace workspaces with a pill on the focused one, the front app, a keep-awake toggle, volume, battery and clock.";
   platforms = [ "linux" "darwin" ];
   requires = [ "window-manager" ];
 
@@ -19,13 +18,28 @@ in
       aerospace = "${osConfig.homebrew.prefix}/bin/aerospace";
       sketchybar = "${config.programs.sketchybar.finalPackage}/bin/sketchybar";
 
+      palette = pkgs.writeText "sketchybar-palette" ''
+        if [ "$(/usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null)" = Dark ]; then
+          bar=0x99161616 text=0xf2ffffff muted=0x8cffffff pill=0x33ffffff
+        else
+          bar=0x99f2f2f2 text=0xe6000000 muted=0x80000000 pill=0x1f000000
+        fi
+      '';
+      theme = pkgs.writeShellScript "sketchybar-theme" ''
+        . ${palette}
+        ${sketchybar} --bar color=$bar \
+          --set '/.*/' icon.color=$text label.color=$text \
+          --set '/space\..*/' background.color=$pill
+        ${sketchybar} --trigger aerospace_workspace_change --trigger caffeine_refresh
+      '';
       workspace = pkgs.writeShellScript "sketchybar-workspace" ''
+        . ${palette}
         sid=$1
         focused=''${FOCUSED_WORKSPACE:-$(${aerospace} list-workspaces --focused)}
         if [ "$sid" = "$focused" ]; then
-          ${sketchybar} --set "$NAME" drawing=on background.drawing=on label.color=${colors.bar}
+          ${sketchybar} --set "$NAME" drawing=on background.drawing=on label.color=$text
         elif [ -n "$(${aerospace} list-windows --workspace "$sid" 2>/dev/null)" ]; then
-          ${sketchybar} --set "$NAME" drawing=on background.drawing=off label.color=${colors.text}
+          ${sketchybar} --set "$NAME" drawing=on background.drawing=off label.color=$muted
         else
           ${sketchybar} --set "$NAME" drawing=off
         fi
@@ -40,15 +54,29 @@ in
         esac
       '';
       volume = pkgs.writeShellScript "sketchybar-volume" ''
-        [ "$SENDER" = volume_change ] && ${sketchybar} --set "$NAME" label="vol $INFO%"
+        settings=$(/usr/bin/osascript -e 'get volume settings')
+        vol=''${INFO:-$(printf '%s' "$settings" | sed -E 's/^output volume:([0-9]+).*/\1/')}
+        case $settings in *"output muted:true"*) vol=0 ;; esac
+        if [ "$vol" -eq 0 ]; then icon=􀊣
+        elif [ "$vol" -ge 66 ]; then icon=􀊩
+        elif [ "$vol" -ge 33 ]; then icon=􀊧
+        else icon=􀊥; fi
+        ${sketchybar} --set "$NAME" icon="$icon"
       '';
       battery = pkgs.writeShellScript "sketchybar-battery" ''
-        pct=$(pmset -g batt | grep -Eo '[0-9]+%' | head -1)
+        info=$(/usr/bin/pmset -g batt)
+        pct=$(printf '%s' "$info" | grep -Eo '[0-9]+%' | head -1 | tr -d %)
         [ -n "$pct" ] || exit 0
-        if pmset -g batt | grep -q 'AC Power'; then state=ac; else state=bat; fi
-        ${sketchybar} --set "$NAME" label="$state $pct"
+        if [ "$pct" -ge 88 ]; then icon=􀛨
+        elif [ "$pct" -ge 63 ]; then icon=􀺸
+        elif [ "$pct" -ge 38 ]; then icon=􀺶
+        elif [ "$pct" -ge 13 ]; then icon=􀛩
+        else icon=􀛪; fi
+        case $info in *"AC Power"*) icon=􀢋 ;; esac
+        ${sketchybar} --set "$NAME" icon="$icon" label="$pct%"
       '';
       caffeine = pkgs.writeShellScript "sketchybar-caffeine" ''
+        . ${palette}
         awake() { /usr/bin/pgrep -fxq "/usr/bin/caffeinate -di"; }
         if [ "$SENDER" = mouse.clicked ]; then
           if awake; then /usr/bin/pkill -fx "/usr/bin/caffeinate -di"
@@ -57,9 +85,9 @@ in
           sleep 0.2
         fi
         if awake; then
-          ${sketchybar} --set "$NAME" label="☕ on" background.drawing=on label.color=${colors.bar}
+          ${sketchybar} --set "$NAME" icon=􀸙 icon.color=$text
         else
-          ${sketchybar} --set "$NAME" label="☕ off" background.drawing=off label.color=${colors.text}
+          ${sketchybar} --set "$NAME" icon=􀸘 icon.color=$muted
         fi
       '';
     in
@@ -67,32 +95,39 @@ in
       programs.sketchybar = {
         enable = true;
         config = ''
-          sketchybar --bar position=top height=${toString height} color=${colors.bar} shadow=off sticky=on topmost=on
+          . ${palette}
+          sketchybar --bar position=top height=${toString height} color=$bar blur_radius=30 \
+            shadow=off sticky=on topmost=on padding_left=8 padding_right=12 font_smoothing=on
 
           sketchybar --default \
-            icon.drawing=off \
-            label.font="SF Pro:Semibold:13.0" label.color=${colors.text} \
-            padding_left=4 padding_right=4 label.padding_left=8 label.padding_right=8
+            icon.drawing=on icon.font="SF Pro:Regular:14.0" icon.color=$text \
+            label.drawing=on label.font="SF Pro:Medium:13.0" label.color=$text \
+            padding_left=0 padding_right=0 icon.padding_left=0 icon.padding_right=0 \
+            label.padding_left=0 label.padding_right=0 \
+            background.color=$pill background.corner_radius=6 background.height=22 background.drawing=off
 
-          sketchybar --add event aerospace_workspace_change
+          sketchybar --add event aerospace_workspace_change \
+            --add event theme_change AppleInterfaceThemeChangedNotification \
+            --add event caffeine_refresh
+          sketchybar --add item theme left --set theme drawing=off script="${theme}" --subscribe theme theme_change
           ${lib.concatMapStrings (sid: ''
             sketchybar --add item space.${sid} left \
               --subscribe space.${sid} aerospace_workspace_change \
-              --set space.${sid} label=${sid} \
-                background.color=${colors.active} background.corner_radius=6 background.height=22 background.drawing=off \
+              --set space.${sid} label=${sid} width=28 align=center label.font="SF Pro:Semibold:13.0" padding_right=2 \
                 click_script="${aerospace} workspace ${sid}" \
                 script="${workspace} ${sid}"
           '') workspaces}
           sketchybar --add item front_app left \
             --subscribe front_app front_app_switched mouse.clicked \
-            --set front_app script="${frontApp}"
+            --set front_app padding_left=12 label.font="SF Pro:Bold:13.0" script="${frontApp}"
 
-          sketchybar --add item clock right --set clock update_freq=30 script='sketchybar --set $NAME label="$(date "+%I:%M %p")"'
-          sketchybar --add item battery right --subscribe battery power_source_change system_woke --set battery update_freq=120 script="${battery}"
-          sketchybar --add item volume right --subscribe volume volume_change --set volume script="${volume}"
-          sketchybar --add item caffeine right --subscribe caffeine mouse.clicked system_woke \
-            --set caffeine update_freq=60 script="${caffeine}" \
-              background.color=${colors.active} background.corner_radius=6 background.height=22 background.drawing=off
+          sketchybar --add item clock right --set clock update_freq=15 padding_left=14 \
+            script='sketchybar --set $NAME label="$(date "+%a %b %-d  %-I:%M %p")"'
+          sketchybar --add item battery right --subscribe battery power_source_change system_woke \
+            --set battery update_freq=120 padding_left=16 icon.padding_right=5 script="${battery}"
+          sketchybar --add item volume right --subscribe volume volume_change --set volume padding_left=16 script="${volume}"
+          sketchybar --add item caffeine right --subscribe caffeine mouse.clicked system_woke caffeine_refresh \
+            --set caffeine update_freq=60 padding_left=16 script="${caffeine}"
 
           sketchybar --update
         '';
@@ -112,5 +147,8 @@ in
       };
     };
 
-  darwin.system.system.defaults.NSGlobalDomain._HIHideMenuBar = true;
+  darwin.system = {
+    system.defaults.NSGlobalDomain._HIHideMenuBar = true;
+    homebrew.casks = [ "sf-symbols" ];
+  };
 }
