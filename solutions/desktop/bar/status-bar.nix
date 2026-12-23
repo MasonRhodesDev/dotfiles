@@ -1,10 +1,11 @@
 let
-  height = 32;
+  height = 40;
+  islandHeight = 28;
   workspaces = map toString (builtins.genList (i: i + 1) 10) ++ [ "S" ];
 in
 {
   name = "Status bar";
-  description = "Linux: waybar with workspace buttons. darwin: SketchyBar in place of the hidden menu bar, styled like it: SF Pro text and SF Symbols, a translucent blurred background whose colors follow light and dark mode, AeroSpace workspaces with a pill on the focused one, the front app, a keep-awake toggle, volume, battery and clock.";
+  description = "Linux: waybar with workspace buttons. darwin: SketchyBar in place of the hidden menu bar, laid out like hypr-DE's waybar: a transparent bar with three rounded, slightly translucent islands. AeroSpace workspaces with a pill on the focused one sit on the left, the front app in the center, and a keep-awake toggle, volume, battery and clock on the right, in SF Pro and SF Symbols with colors that follow light and dark mode.";
   platforms = [ "linux" "darwin" ];
   requires = [ "window-manager" ];
 
@@ -20,16 +21,16 @@ in
 
       palette = pkgs.writeText "sketchybar-palette" ''
         if [ "$(/usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null)" = Dark ]; then
-          bar=0x99161616 text=0xf2ffffff muted=0x8cffffff pill=0x33ffffff
+          island=0xe6161616 text=0xf2ffffff muted=0x8cffffff pill=0x33ffffff
         else
-          bar=0x99f2f2f2 text=0xe6000000 muted=0x80000000 pill=0x1f000000
+          island=0xe6f2f2f2 text=0xe6000000 muted=0x80000000 pill=0x1f000000
         fi
       '';
       theme = pkgs.writeShellScript "sketchybar-theme" ''
         . ${palette}
-        ${sketchybar} --bar color=$bar \
-          --set '/.*/' icon.color=$text label.color=$text \
-          --set '/space\..*/' background.color=$pill
+        ${sketchybar} --set '/.*/' icon.color=$text label.color=$text \
+          --set '/space\..*/' background.color=$pill \
+          --set '/island\..*/' background.color=$island
         ${sketchybar} --trigger aerospace_workspace_change --trigger caffeine_refresh
       '';
       spaces = pkgs.writeShellScript "sketchybar-spaces" ''
@@ -100,8 +101,8 @@ in
         enable = true;
         config = ''
           . ${palette}
-          sketchybar --bar position=top height=${toString height} color=$bar blur_radius=30 \
-            shadow=off sticky=on topmost=on padding_left=8 padding_right=12 font_smoothing=on
+          sketchybar --bar position=top height=${toString height} color=0x00000000 blur_radius=0 \
+            shadow=off sticky=on topmost=on padding_left=5 padding_right=5 font_smoothing=on
 
           sketchybar --default \
             icon.drawing=on icon.font="SF Pro:Regular:14.0" icon.color=$text \
@@ -116,22 +117,28 @@ in
           sketchybar --add item theme left --set theme drawing=off script="${theme}" --subscribe theme theme_change
           ${lib.concatMapStrings (sid: ''
             sketchybar --add item space.${sid} left \
-              --set space.${sid} label=${sid} width=28 align=center label.font="SF Pro:Semibold:13.0" padding_right=2 \
+              --set space.${sid} label=${sid} width=28 align=center label.font="SF Pro:Semibold:13.0" padding_left=3 padding_right=3 \
                 click_script="${aerospace} workspace ${sid}"
           '') workspaces}
           sketchybar --add item spaces left --set spaces drawing=off script="${spaces}" \
             --subscribe spaces aerospace_workspace_change
-          sketchybar --add item front_app left \
+          sketchybar --add item front_app center \
             --subscribe front_app front_app_switched mouse.clicked \
-            --set front_app padding_left=12 label.font="SF Pro:Bold:13.0" script="${frontApp}"
+            --set front_app padding_left=10 padding_right=10 label.font="SF Pro:Semibold:13.0" script="${frontApp}"
 
-          sketchybar --add item clock right --set clock update_freq=15 padding_left=14 \
+          sketchybar --add item clock right --set clock update_freq=15 padding_left=14 padding_right=10 \
             script='sketchybar --set $NAME label="$(date "+%a %b %-d  %-I:%M %p")"'
           sketchybar --add item battery right --subscribe battery power_source_change system_woke \
-            --set battery update_freq=120 padding_left=16 icon.padding_right=5 script="${battery}"
-          sketchybar --add item volume right --subscribe volume volume_change --set volume padding_left=16 script="${volume}"
+            --set battery update_freq=120 padding_left=14 icon.padding_right=5 script="${battery}"
+          sketchybar --add item volume right --subscribe volume volume_change --set volume padding_left=14 script="${volume}"
           sketchybar --add item caffeine right --subscribe caffeine mouse.clicked system_woke caffeine_refresh \
-            --set caffeine update_freq=60 padding_left=16 script="${caffeine}"
+            --set caffeine update_freq=60 padding_left=10 script="${caffeine}"
+
+          sketchybar --add bracket island.left '/space\..*/' \
+            --add bracket island.center front_app \
+            --add bracket island.right caffeine volume battery clock \
+            --set '/island\..*/' background.drawing=on background.color=$island \
+              background.corner_radius=8 background.height=${toString islandHeight}
 
           sketchybar --update
         '';
