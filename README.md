@@ -167,7 +167,7 @@ or, from the owner's desktop:
 nixos-rebuild switch --flake <flake>#<name> --target-host root@<host>
 ```
 
-The home-manager side of the same machine stays on `dot switch`, run as the owner. On NixOS, dot runs no root steps. Owner and CI users are separate accounts with their own groups and 700 homes. Rootless Docker is per user: `ciUser.rootlessDocker` (on by default) and `owner.rootlessDocker` (off by default) each start a daemon with its own socket and data. There is no docker group and no root Docker, so neither user can reach the other's containers.
+The home-manager side of the same machine stays on `dot switch`, run as the owner. On NixOS, dot runs no root steps, so a NixOS desktop or laptop must set the roaming firewall, the tailnet roaming hook and the screen lock's PAM file (`/etc/pam.d/hyprlock`) in its own host modules before it is used. Owner and CI users are separate accounts with their own groups and 700 homes. Rootless Docker is per user: `ciUser.rootlessDocker` (on by default) and `owner.rootlessDocker` (off by default) each start a daemon with its own socket and data. There is no docker group and no root Docker, so neither user can reach the other's containers.
 
 ### Builds from another machine
 

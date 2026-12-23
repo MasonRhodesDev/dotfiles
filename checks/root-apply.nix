@@ -1,6 +1,8 @@
 { lib, pkgs, evalHome }:
 let
-  built = steps: (evalHome { modules = [{ dotfiles.root = steps; }]; }).config.dotfiles;
+  homeWith = steps: (evalHome { modules = [{ dotfiles.root = steps; }]; }).config;
+  built = steps: (homeWith steps).dotfiles;
+  pendingStep = (homeWith both).home.activation.dotfilesRootPending.data;
   program = steps: "${(built steps).rootApplyScratch}/bin/dotfiles-root-apply";
 
   net = {
@@ -391,6 +393,16 @@ pkgs.runCommand "check-root-apply" { } ''
   key=/etc/pki/rpm-gpg/RPM-GPG-KEY-copr-copr.example.invalid-fixture-hyprrepo
 
   real=${(built both).rootApply}/bin/dotfiles-root-apply
+  pending() {
+    echo "ID=$1" > $FAKE/os-release
+    DOTFILES_OS_RELEASE=$FAKE/os-release ${pkgs.bash}/bin/bash -euo pipefail -c 'warnEcho() { echo "$@"; }; . "$1"' pending ${pkgs.writeText "root-pending" pendingStep} 2>&1
+  }
+  told=$(pending nixos) || fail "activation goes on on NixOS" "$told"
+  [ -z "$told" ] || fail "activation on NixOS does not ask the owner to run the root program" "$told"
+  for distro in arch fedora debian; do
+    told=$(pending $distro) || fail "activation goes on on $distro with root steps that were not applied" "$told"
+    [ "$told" = "root steps changed and were not applied. Run: sudo $real" ] || fail "activation on $distro says how to apply the root steps" "$told"
+  done
   ! grep -q DOTFILES_ROOT_PREFIX $real || fail "the real program has no scratch prefix" "$(grep -n DOTFILES_ROOT_PREFIX $real)"
   grep -q 'run as root' $real || fail "the real program checks for root" ""
   same=$(diff <(sed 's/.*run as root.*//' $real) <(sed 's/\$DOTFILES_ROOT_PREFIX//g' ${converging})) \
