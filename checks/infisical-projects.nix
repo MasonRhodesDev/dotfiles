@@ -126,13 +126,58 @@ else pkgs.runCommand "check-infisical-projects" { } ''
   run present ${setAll} ${infisicalProject} example-scoped run -- fixture-command --path=/theirs
   child_ran --path=/theirs || fail "a command under run gets the project's secrets and its own arguments, and no Infisical credential"
   case $(asked) in "--projectId=example-scoped-project --env=example-scoped-env --path=/example-scoped-path run -- "*) ;; *) fail "infisical-project adds the alias's project, environment and path" ;; esac
-  run present ${setAll} ${infisicalProject} example-scoped secrets-manager --silent run --path /mine -- fixture-command run
+  run present ${setAll} ${infisicalProject} example-scoped secrets-manager run --silent --path /mine -- fixture-command run
   child_ran run || fail "a command under secrets-manager run gets no Infisical credential"
-  case $(asked) in "--projectId=example-scoped-project --env=example-scoped-env secrets-manager --silent run --path /mine -- "*) ;; *) fail "a path on the command line replaces the alias's path" ;; esac
+  case $(asked) in "--projectId=example-scoped-project --env=example-scoped-env secrets-manager run --silent --path=/mine -- "*) ;; *) fail "a path on the command line replaces the alias's path" ;; esac
 
-  for args in "run fixture-command" "run --command fixture-command" "run --command=fixture-command" "run -c fixture-command" "run -cfixture-command" "run -c true -- fixture-command"; do
+  refused() {
+    [ "$status" = 2 ] && [ ! -s "$log/infisical-argv" ] && [ ! -e "$log/child-argv" ] || fail "infisical-project refuses '$1' before it logs in"
+    case $said in *fixture-value*) fail "infisical-project prints no secret for '$1'" ;; esac
+  }
+  while read -r args; do
     run present ${infisicalProject} example-shared $args
-    [ "$status" = 2 ] && [ ! -s "$log/infisical-argv" ] || fail "infisical-project refuses '$args', whose command it cannot strip of credentials"
+    refused "$args"
+  done <<'EOF'
+  run
+  run fixture-command
+  run --command fixture-command
+  run --command=fixture-command
+  run -c fixture-command
+  run -cfixture-command
+  run -c true -- fixture-command
+  run --command=fixture-command -- true
+  run -l -h fixture-command
+  run -t -h fixture-command
+  run --project-config-dir -h fixture-command
+  run --project-config-dir --help fixture-command
+  run --help fixture-command
+  run fixture-command -- true
+  run --silent fixture-command -- true
+  run --path /mine fixture-command -- true
+  run --path -- fixture-command
+  run -l -- fixture-command
+  -l -- run fixture-command
+  --silent run -- fixture-command
+  secrets-manager run fixture-command
+  secrets-manager -l -- run fixture-command
+  sm run -l -h fixture-command
+  secrets agent-proxy run -- fixture-command
+  secrets agent-proxy connect -- fixture-command
+  run --
+  run --silent --
+  run -- A=b
+  run -- A=b fixture-command
+  run -- -0
+  run -- -u X
+  run -- -- fixture-command
+  run -- --help
+  EOF
+  run present ${infisicalProject} example-shared run -- ""
+  refused "run -- with an empty command"
+
+  for args in "run -h" "run --help" "secrets-manager run --help"; do
+    run present ${infisicalProject} example-shared $args
+    [ "$status" = 0 ] && [ "$(asked)" = "--projectId=example-shared-project --env=example-shared-env $args" ] || fail "infisical-project passes '$args' on"
   done
 
   for args in "example-typo secrets" "example-shared" ""; do

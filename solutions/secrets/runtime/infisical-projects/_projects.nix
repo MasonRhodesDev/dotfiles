@@ -43,28 +43,53 @@ in
     esac
     shift
 
-    options=() runs= child= inline= help=
-    while [ $# -gt 0 ]; do
-      case $1 in
-        --) child=1; shift; break ;;
-        run) runs=1 ;;
-        -c* | --command | --command=*) inline=1 ;;
-        -h | --help) help=1 ;;
-        --path | --path=*) path= ;;
-      esac
-      options+=("$1")
-      shift
-    done
-    if [ -n "$runs" ]; then
-      if [ -n "$inline" ] || [ -z "$child$help" ]; then
-        fail "give run its command after --, as in: run -- COMMAND ARG..., or run -- sh -c 'COMMAND'"
+    refuse() { fail "run takes only --options, with each value after =, then -- COMMAND ARG... (COMMAND cannot start with - or contain =)"; }
+    subcommand=()
+    case $1 in
+      run) subcommand=(run) ;;
+      secrets-manager | sm) [ "''${2-}" != run ] || subcommand=("$1" run) ;;
+    esac
+
+    if [ ''${#subcommand[@]} = 0 ]; then
+      for arg in "$@"; do
+        case $arg in
+          run) fail "run comes right after the alias, or after secrets-manager" ;;
+          agent-proxy) fail "agent-proxy starts commands that would inherit the machine's Infisical token" ;;
+        esac
+      done
+      for arg in "$@"; do
+        case $arg in
+          --) break ;;
+          --path | --path=*) path= ;;
+        esac
+      done
+    else
+      shift ''${#subcommand[@]}
+      options=()
+      if [ "$*" = -h ] || [ "$*" = --help ]; then
+        set -- "''${subcommand[@]}" "$1"
+      else
+        while [ $# -gt 0 ] && [ "$1" != -- ]; do
+          case $1 in
+            --command | --command=*) refuse ;;
+            --path)
+              [ $# -ge 2 ] || refuse
+              path= options+=("--path=$2")
+              shift ;;
+            --path=*) path= options+=("$1") ;;
+            --*) options+=("$1") ;;
+            *) refuse ;;
+          esac
+          shift
+        done
+        case ''${2-} in "" | -* | *=*) refuse ;; esac
+        shift
+        set -- "''${subcommand[@]}" "''${options[@]}" -- ${lib.escapeShellArgs withoutCredentials} "$@"
       fi
-      set -- ${lib.escapeShellArgs withoutCredentials} "$@"
     fi
-    if [ -n "$child" ]; then set -- -- "$@"; else set --; fi
 
     INFISICAL_TOKEN=$(${infisical.login}) || exit
     export INFISICAL_TOKEN
-    exec infisical "''${scope[@]}" ''${path:+"--path=$path"} "''${options[@]}" "$@"
+    exec infisical "''${scope[@]}" ''${path:+"--path=$path"} "$@"
   '';
 }
