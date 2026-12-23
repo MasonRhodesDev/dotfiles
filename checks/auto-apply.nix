@@ -57,7 +57,7 @@ let
           system = "${pkgs.stdenv.hostPlatform.system}";
           builder = "/bin/sh";
           PATH = builtins.appendContext "${pkgs.coreutils}/bin" { "${pkgs.coreutils}" = { path = true; }; };
-          args = [ "-c" ("echo built-in $(cat /proc/self/cgroup) >&2; ln -s " + import (private + "/system.nix") + " $out") ];
+          args = [ "-c" ("echo built-in $(cat /proc/self/cgroup) >&2; ln -s " + import (private + "/system.nix") + " $out; exit $?") ];
         };
       };
     }
