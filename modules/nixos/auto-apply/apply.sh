@@ -117,7 +117,7 @@ if [ "$last_result" = switching ] || [ "$last_result" = default-failed ]; then
     last_result=rolled-back
   elif [ "$last_result" = switching ] || older_than_retry; then
     echo "an earlier run stopped after $last_system passed its checks, finishing it"
-    if make_default "$last_system"; then last_result=applied; else last_result=default-failed; fi
+    if make_default "$last_system"; then last_result=applied; else last_result='default-failed'; fi
     record "$last_result" "$last_system"
   fi
 fi
