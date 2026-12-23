@@ -22,10 +22,11 @@ delete a secret unless the task says so. To get a new one, ask the human as desc
    secrets in code, scripts, systemd units, shell rc files or Claude settings.
 3. **Never ask the human to paste a secret into chat.** Ask them to add it to Infisical instead.
 4. **Never print secret values.** Check that a variable is set, never what it contains. No `echo $KEY`,
-   no `printenv KEY`, no `cat ~/.config/dotfiles/env.sh`, no `env | grep`.
+   no bare `printenv KEY`, no `cat ~/.config/dotfiles/env.sh`, no `env | grep`.
 5. **Give a command only the secret it needs.** Fetch it by name for that one command, as shown under
-   "Using one secret". Never use `infisical-project <alias> run`, `infisical-exec` or `infisical run` for
-   this, because they hand over every secret in the folder. Do not source `env.sh` either.
+   "Using one secret". Never run a command, a shell or an agent through `infisical-project <alias> run`,
+   `infisical-exec` or `infisical run`, because they hand over every secret in the folder. The only
+   exception is the captured `infisical-exec printenv` line in way 5. Do not source `env.sh` either.
 6. **Never trace a shell that has secrets.** Tracing prints values, so use no `bash -x`, `bash -v`,
    `set -x` or `SHELLOPTS`, on the command line or inside a script. To trace a script, start it without
    secrets:
@@ -43,8 +44,8 @@ Names only, never values:
     # which names are synced to this machine
     grep -o '^export [A-Za-z_][A-Za-z0-9_]*' ~/.config/dotfiles/env.sh | cut -d' ' -f2
 
-    # does the current shell hold one
-    [ -n "${OPENAI_API_KEY+x}" ] && echo set || echo missing
+    # does the current shell hold one that is not empty
+    [ -n "${OPENAI_API_KEY:+x}" ] && echo set || echo missing
 
     # which credentials the machine declares, and whether each is present
     dotfiles-credential audit
@@ -67,6 +68,10 @@ secret's name and the variable the command reads.
 
        dotfiles-credential run --env <credential>=KEY -- <command>
 
+   To test this way, look at the exit code of:
+
+       dotfiles-credential run --env <credential>=KEY -- sh -c '[ -n "${KEY-}" ]'
+
 3. If `infisical-project` has an alias for the project that holds the secret, fetch the one name through
    it. The aliases can name other projects than the synced one. Add `--path=/<folder>` after `get KEY`
    for another folder.
@@ -78,15 +83,24 @@ secret's name and the variable the command reads.
 
        ( KEY=$(infisical secrets get KEY --plain --silent --projectId=<projectId> --env=<environment> --path=<path>) && [ -n "$KEY" ] && export KEY && <command> )
 
-Keep the `[ -n "$KEY" ]` test, because the CLI can exit 0 with no output for a name that does not exist.
-Keep the parentheses, because they stop the value from staying in your shell. To test a fetch, use `true`
-as the command and look only at the exit code.
+5. For a name in the synced project, and only where `infisical-project` is not installed, capture the one
+   name from `infisical-exec`. The other names then exist only inside that short process.
 
-If a synced name comes back empty, it may be a declared credential that is not in Infisical, so look for
-its variable in `dotfiles-credential audit`. If none of the four works, you cannot fetch that name on
-this machine. Say so, and ask the human to add an alias for the project that holds it to
+       V=$(infisical-exec printenv KEY) && [ -n "$V" ] && KEY="$V" <command>; unset V
+
+   Use exactly this line, and put nothing but `printenv KEY` after `infisical-exec`. The line exits 0 even
+   when the name is missing or the command fails, because `unset` comes last. To test this way, use
+   `echo held` as the command and see whether it prints.
+
+Keep the test for an empty value in ways 3 to 5, because the CLI can exit 0 with no output for a name that
+does not exist. Keep the parentheses in ways 3 and 4 and the `unset` in way 5, because they stop the value
+from staying in your shell. To test way 3 or 4, use `true` as the command and look only at the exit code.
+
+If a synced name comes back empty, it may be a declared credential that is not in Infisical, so look for its
+variable in `dotfiles-credential audit`. If none of these ways works, you cannot fetch that name on this
+machine. Say so, and ask the human to add an alias for the project that holds it to
 `private.infisicalProjects` in the machine's private entry. For a synced name, that is the project in
-`project.json`. Do not fall back to a command that loads the whole folder.
+`project.json`. Do not run the command with the whole folder instead.
 
 ## When a secret is missing
 
@@ -132,7 +146,7 @@ secrets go in Infisical. If this machine has no `~/.config/infisical/machine.env
 ## Long-running services
 
 Run user services with secrets through the wrapper, which injects the whole synced folder and restarts the
-process when a secret changes in Infisical. It is for services, not for a single command:
+process when a secret changes in Infisical. Way 5 above is its only other use:
 
     ExecStart=%h/.local/bin/infisical-exec <command> [args...]
 
