@@ -35,6 +35,7 @@
       };
 
       home.activation.hammerspoonReload = lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
+        run /usr/bin/pkill -x Hammerspoon || true
         run /bin/launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.hammerspoon" 2>/dev/null || true
       '';
 
