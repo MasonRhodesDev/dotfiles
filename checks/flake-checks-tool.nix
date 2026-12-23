@@ -61,9 +61,20 @@ pkgs.runCommand "check-flake-checks-tool" { nativeBuildInputs = [ nix pkgs.git p
   echo one > drv/machine-box; expect "a machine whose base does not evaluate" "box"
 
   : > $BUILT
-  tools/flake-checks run laptop closure || fail "a run of passing checks succeeds"
+  tools/flake-checks run machine:laptop group:closure || fail "a run of passing checks succeeds"
   [ "$(sort $BUILT | xargs)" = "machine-laptop machine-laptop-without-private-key private-closure" ] || fail "a run builds only the named checks, not $(xargs < $BUILT)"
-  ! tools/flake-checks run box laptop || fail "a run with a failing check fails"
-  ! tools/flake-checks run nowhere || fail "a run refuses a name it does not know"
+  ! tools/flake-checks run machine:box machine:laptop || fail "a run with a failing check fails"
+  ! tools/flake-checks run machine:nowhere || fail "a run refuses a name it does not know"
+
+  git checkout -q .
+  for name in closure other secrets system; do
+    echo one > drv/machine-$name
+    : > $BUILT
+    tools/flake-checks run machine:$name || fail "a machine named like the group $name runs"
+    [ "$(cat $BUILT)" = machine-$name ] || fail "a machine named like the group $name runs its own check, not $(xargs < $BUILT)"
+  done
+  : > $BUILT
+  tools/flake-checks run group:closure || fail "a group named like a machine runs"
+  [ "$(cat $BUILT)" = private-closure ] || fail "a group named like a machine runs its own checks, not $(xargs < $BUILT)"
   touch $out
 ''

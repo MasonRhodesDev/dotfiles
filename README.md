@@ -200,10 +200,10 @@ nix build .#checks.x86_64-linux.leak-scan --override-input private <your private
 
 ```sh
 tools/flake-checks plan --base origin/main
-tools/flake-checks run stub-headless secrets
+tools/flake-checks run machine:stub-headless group:secrets
 ```
 
-`plan` prints the groups and the machines whose derivations differ from the base. It lists every machine when `flake.lock` or another shared file changed. `run` takes the names of machines and groups. The `Flake checks` workflow uses both on each pull request, and runs every machine each night. `Flake checks result` passes only when all of its jobs did.
+`plan` prints the groups and the machines whose derivations differ from the base. It lists every machine when `flake.lock` or another shared file changed. `run` takes `machine:<name>` and `group:<name>`. The `Flake checks` workflow uses both on each pull request, and runs every machine each night. `Flake checks result` passes only when all of its jobs did.
 
 `git config core.hooksPath .githooks` turns on the pre-commit hook, which runs gitleaks on staged changes.
 

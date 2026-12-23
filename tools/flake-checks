@@ -98,7 +98,7 @@ def main():
     plan = commands.add_parser("plan", help="print the machines and groups to run, as JSON")
     plan.add_argument("--base", help="list only the machines whose derivations differ from this revision")
     run = commands.add_parser("run", help="build the checks of the named machines and groups")
-    run.add_argument("names", nargs="+", metavar="NAME")
+    run.add_argument("names", nargs="+", metavar="machine:NAME|group:NAME")
     args = parser.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -109,10 +109,11 @@ def main():
             selected = changed_machines(root, machines, args.base, pool) if args.base else sorted(machines)
             print(json.dumps({"machines": selected, "groups": sorted(groups)}))
             return
-        known = machines | groups
+        known = {f"machine:{name}": checks for name, checks in machines.items()}
+        known |= {f"group:{name}": checks for name, checks in groups.items()}
         unknown = [name for name in args.names if name not in known]
         if unknown:
-            parser.error(f"no machine or group named {', '.join(unknown)}. Known: {', '.join(sorted(known))}")
+            parser.error(f"nothing to run is named {', '.join(unknown)}. Known: {', '.join(sorted(known))}")
         checks = [check for name in args.names for check in known[name]]
         if not all(list(pool.map(lambda check: build(root, check), checks))):
             sys.exit(1)
