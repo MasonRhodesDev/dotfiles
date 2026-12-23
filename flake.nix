@@ -47,6 +47,7 @@
 
       lib = {
         inherit (dot) resolve;
+        privateRevision = inputs.private.rev or "";
         traits = dot.catalog.traits.schema;
         machines = lib.mapAttrs (_: m: { inherit (m) system traits user enabled why starts summary build secretsAudit secretsUnchecked; }) machines;
       };

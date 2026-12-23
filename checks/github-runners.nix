@@ -33,7 +33,7 @@ pkgs.runCommand "check-github-runners" { } ''
   esac
   case $1 in
     image) [ -e "$LOG/image" ] ;;
-    build) touch "$LOG/image" ;;
+    build) sleep "''${BUILD_SECONDS:-0}"; [ ! -e "$LOG/build-fails" ] || { rm "$LOG/build-fails"; exit 1; }; touch "$LOG/image" ;;
     run)
       status=$(head -n 1 "$LOG/statuses")
       sed -i 1d "$LOG/statuses"
@@ -44,7 +44,15 @@ pkgs.runCommand "check-github-runners" { } ''
   #!${pkgs.runtimeShell}
   echo "systemctl $*" >> "$LOG/calls"
   EOF
-  chmod +x "$fakes/docker" "$fakes/systemctl"
+  cat > "$fakes/github-runner-image" <<'EOF'
+  #!${pkgs.runtimeShell}
+  set -euo pipefail
+  PATH=$PATH:${lib.makeBinPath [ pkgs.util-linux ]}
+  ${builtins.readFile ../modules/nixos/github-runners/image.sh}
+  EOF
+  chmod +x "$fakes/docker" "$fakes/systemctl" "$fakes/github-runner-image"
+  export XDG_RUNTIME_DIR=$TMPDIR/runtime
+  mkdir -p "$XDG_RUNTIME_DIR"
 
   failures=0
   fail() { echo "FAIL $1"; sed 's/^/  said: /' "$log/err"; sed 's/^/  call: /' "$log/calls" 2>/dev/null; failures=$((failures + 1)); }
@@ -102,6 +110,24 @@ pkgs.runCommand "check-github-runners" { } ''
     || fail "every cycle runs a fresh --rm container in $RUNNER_SLICE with /state read only"
   [ "$(grep -c "^DOCKER_BUILDKIT=0 build --cgroup-parent $(literal "$RUNNER_SLICE") --tag $(literal "$RUNNER_IMAGE") " "$log/calls")" = 1 ] \
     || fail "a missing image is built once, by the legacy builder, in $RUNNER_SLICE"
+
+  for failing in "" yes; do
+    start
+    [ -z "$failing" ] || touch "$log/build-fails"
+    waiters=()
+    for _ in 1 2 3 4 5; do
+      BUILD_SECONDS=1 host & waiters+=($!)
+    done
+    failed=0
+    for waiter in "''${waiters[@]}"; do wait "$waiter" || failed=$((failed + 1)); done
+    builds=$(grep -c '^DOCKER_BUILDKIT=0 build ' "$log/calls" || true)
+    [ "$failed" = "''${failing:+1}" ] || [ "$failed$failing" = 0 ] \
+      || fail "five starts at once, first build failing: ''${failing:-no}: $failed of them fail"
+    [ "$builds" = "''${failing:+2}" ] || [ "$builds$failing" = 1 ] \
+      || fail "five starts at once build the image $builds times, first build failing: ''${failing:-no}"
+  done
+  grep -qx 'X-RestartIfChanged=false' ${pkgs.writeText "runner-unit" system.systemd.user.units."${lib.head (lib.attrNames services)}.service".text} \
+    || { echo "FAIL a switch restarts the runner units itself, all at once"; failures=$((failures + 1)); }
 
   start 0 75
   touch "$log/image"

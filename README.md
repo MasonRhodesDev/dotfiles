@@ -167,11 +167,47 @@ gh api -X POST orgs/<org>/actions/runners/registration-token --jq .token \
 
 For a repository target, use `repos/<owner>/<repo>/actions/runners/registration-token`. The token is valid for an hour. The restart registers the runner, and the unit starts with the CI user's lingering manager at boot. A token that fails is still deleted, so fetch a fresh one and run the command again. The same command registers a runner again, for example after it was removed on GitHub.
 
-`nixos-rebuild switch` does not restart user services, so after a switch that changes the runners or their Dockerfile, restart them as root with `systemctl --user -M <ci user>@ restart 'github-runner-*'`. A restart starts a fresh container from the image, which builds first if the Dockerfile changed.
+A switch leaves the runners running. When it changed them, their Dockerfile or the Docker daemon, it starts `github-runners-rollout` in the CI user's manager, which works in this order:
+
+1. It builds the new image. If the build fails, no runner is touched.
+2. It takes one runner at a time, waits until no job runs in its container, restarts it, and waits until it listens for jobs. If a runner does not get there within `registerTimeoutSec` (300 by default), the rollout stops, the remaining runners keep their old configuration, and the rollout tries again later.
+3. When every running runner is on the new configuration, it removes the images of earlier Dockerfiles.
+
+A changed Docker daemon serves all runners, so the rollout stops each one as it becomes idle, restarts the daemon, and then starts them one at a time. The owner's Docker daemon is not restarted by a switch either. It changes when it next starts.
+
+A lock lets only one unit build the image, so runners that start together build it once. A job that GitHub assigns in the moment between the idle check and the restart is cancelled. Follow a rollout as root with `journalctl _SYSTEMD_USER_UNIT=github-runners-rollout.service`.
 
 Each job runs in a container created from the image for that job alone, with `run.sh --once`, and removed when it exits. The next job gets a new container, so keys, `~/.docker/config.json` and packages installed with `sudo` in one job are gone for the next. Only the registration persists, mounted read only. A job can still read the runner's credentials while it runs, so use a runner only for repositories whose workflows you trust.
 
 If the runner exits without having started a job, the unit fails and systemd starts it again after 30 seconds, backing off to 30 minutes. A completed job resets the backoff. If only some of the registration files are present, the unit fails and stays stopped, naming the missing files, until a new registration token is written and the unit restarted as above.
+
+### Applying merged changes automatically
+
+`autoApply` makes the machine follow both repositories and switch by itself, with nobody confirming:
+
+```nix
+dotfiles.nixos.autoApply = {
+  enable = true;
+  flake = "git+https://github.com/<you>/dotfiles";
+  private = "git+ssh://git@github.com/<you>/dotfiles-private";
+  deployKey = "/auto-apply/DEPLOY_KEY";
+};
+```
+
+Whoever can push to `main` in either repository gets root on this machine. It is off by default.
+
+A timer starts the `auto-apply` service, and every `interval` (5 minutes) the service reads the newest revision of `main` in both repositories. For a pair of revisions it has not handled yet, it does the following:
+
+1. It evaluates and builds the system in its own memory limit, `memoryMiB` (6 GiB with no swap), with `maxJobs` and `cores`. The builds run in the service, not in the Nix daemon. A failed build changes nothing and is tried again after an hour.
+2. It activates the system without making it the boot default, so a machine that hangs here boots the previous one.
+3. It rolls back to the previous system if a unit fails that did not fail before, if the repositories can no longer be reached, if a unit in `requiredUnits` is not active, or if the commands in `healthCheck` fail. A pair that was rolled back is not tried again. The next merge is.
+4. It makes the system the boot default.
+
+`/var/lib/auto-apply/history` has one line for each step, with the time, the result, both revisions and the system. The results are `building`, `build-failed`, `switching`, `applied` and `rolled-back`. `journalctl -u auto-apply` has the same lines and the output. To try a pair again now, delete that file and start `auto-apply`.
+
+`deployKey` names a secret in the Infisical project of `private.infisical`. Make a read-only deploy key for the private repository, and put its private half there in a folder of its own, because the keys in the project's own folder are exported to every shell. The service logs in with the machine identity in `infisicalIdentity`, by default the owner's `~/.config/infisical/machine.env`, and keeps the key in a tmpfs directory only while it runs. Until the secret exists, the service does nothing. The SSH host key of github.com is pinned, and another host needs an entry in `programs.ssh.knownHosts`.
+
+The owner's home on the same machine still changes only with `dot switch`.
 
 ## dot
 
@@ -187,9 +223,12 @@ If the runner exits without having started a job, the unit fails and systemd sta
 | `show` | Prints the machine's traits, the solutions it gets and what it starts. |
 | `why ID` | Prints the traits and `when` conditions that gave the machine solution `ID`. |
 | `secrets` | Lists the credentials the machine's solutions expect and whether each one resolves. `--json` for JSON, `--machine NAME` to list another machine's without checking. |
+| `behind` | Says whether the last switch here is behind either repository. Changes nothing. |
 | `check` | Runs `nix flake check` with the private repository. |
 
 `--machine` defaults to the short hostname. `--private` takes any flake reference, and `--private stub` uses `private-stub`. Without it, dot derives the private repository from the checkout's `origin`, so `git@github.com:you/dotfiles.git` gives `git+ssh://git@github.com/you/dotfiles-private`. `--build-host` evaluates and builds on another machine over SSH and copies only the result back, and `--build-host local` builds here even when the active generation names a build host. `DOTFILES_MACHINE`, `DOTFILES_PRIVATE` and `DOTFILES_BUILD_HOST` set the same three, and `DOTFILES_FLAKE` points dot at another checkout.
+
+`private.updateNotice = true` in a machine's entry shows the output of `behind` in each new interactive shell. It looks at most once an hour, in the background, and never switches.
 
 Without a private repository, try it on the stub machines:
 

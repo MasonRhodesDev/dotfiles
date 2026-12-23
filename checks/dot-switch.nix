@@ -76,6 +76,7 @@ pkgs.runCommand "check-dot-switch" { } ''
   cat > $FAKE/bin/nix <<'EOF'
   #!/bin/sh
   case "$*" in
+    *"#lib.privateRevision --raw"*) printf private-revision ;;
     *"#lib.machines --raw"*) printf box ;;
     *"#lib.machines.box.system --raw"*) printf x86_64-linux ;;
     *"#lib.machines.box.user --raw"*) printf 'alex\n%s' "$HOME" ;;
@@ -198,6 +199,18 @@ pkgs.runCommand "check-dot-switch" { } ''
       [ "$(readlink "$HOME/$leaf")" = "${homeFiles}/''${leaf#./}" ] || { echo "$leaf is not the generation's link"; exit 1; }
     done
   }
+
+  new_home
+  ${pkgs.git}/bin/git init -q $DOTFILES_FLAKE
+  ${pkgs.git}/bin/git -C $DOTFILES_FLAKE -c user.name=fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m one
+  ln -s ${pkgs.git}/bin/git $FAKE/bin/git
+  mkdir -p $state
+  touch $state/behind
+  result=$(switch) || fail "a switch from a git checkout goes through" "$result"
+  [ "$(cat $state/applied)" = "$(printf '%s\n' "$(git -C $DOTFILES_FLAKE rev-parse HEAD)" private-revision $DOTFILES_FLAKE)" ] \
+    || fail "a switch records both revisions and the checkout" "$(cat $state/applied)"
+  [ ! -e $state/behind ] || fail "a switch clears the notice" "$result"
+  rm -rf $DOTFILES_FLAKE/.git
 
   new_home
   root_program <<'EOF'
