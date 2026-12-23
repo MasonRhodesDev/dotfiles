@@ -149,6 +149,8 @@ fromSolutions // machineChecks // {
 
   agent-shells = import ./agent-shells.nix { inherit dot lib pkgs stub; };
 
+  user-session = import ./user-session.nix { inherit dot lib pkgs stub; };
+
   secrets-audit = import ./secrets-audit.nix { inherit lib pkgs stub evalHome; };
 
   bitwarden-consumers = import ./bitwarden-consumers.nix { inherit dot lib pkgs stub; };

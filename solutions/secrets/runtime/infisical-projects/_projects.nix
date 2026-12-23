@@ -49,7 +49,8 @@ in
       local words=() plain=
       while [ $# -gt 0 ]; do
         case $1 in
-          --plain | --plain=true) plain=1 ;;
+          --plain | --plain=[1tT] | --plain=true | --plain=True | --plain=TRUE) plain=1 ;;
+          --plain=*) plain= ;;
           --path | --projectId | --token | --domain | --env | --output | --tags | --org | --profile | --log-destination | --log-format | --log-level | -[olt])
             [ $# -lt 2 ] || shift ;;
           -*) ;;
