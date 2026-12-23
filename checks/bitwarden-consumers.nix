@@ -5,7 +5,7 @@ let
     (let entry = import ../private-stub/machines/stub-bitwarden-server.nix; in entry // { private = removeAttrs entry.private [ "bitwarden" ]; });
   carried = m: pkgs.writeText "bitwarden-warnings-${m.name}" m.configuration.config.home.extraBuilderCommands;
   config = machine.configuration.config;
-  join = pkgs.writeText "tailscale-join-bitwarden" config.home.activation.tailscaleJoin.data;
+  join = pkgs.writeText "tailscale-join-bitwarden" (import ./fixtures/mac-join.nix { inherit lib; } machine.configuration).home.activation.tailscaleJoin.data;
   project = config.home.file.".config/bitwarden/project.json".source;
   exec = config.home.file.".local/bin/bitwarden-exec".source;
   sync = config.dotfiles.sessionSource;

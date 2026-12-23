@@ -1,9 +1,11 @@
 { lib, pkgs, stub, evalHome }:
 let
   inherit (pkgs.stdenv.hostPlatform) system;
-  live = name: stub.${name}.secretsAudit;
+  macJoin = import ./fixtures/mac-join.nix { inherit lib; };
+  dotfiles = name: (macJoin stub.${name}.configuration).dotfiles;
+  live = name: (dotfiles name).secretsAudit;
   unchecked = name: stub.${name}.secretsUnchecked.${system};
-  credentialOf = name: "${stub.${name}.configuration.config.dotfiles.credential}/bin/dotfiles-credential";
+  credentialOf = name: "${(dotfiles name).credential}/bin/dotfiles-credential";
 
   fixture = (evalHome {
     owners = { "fixture-solution#home" = "fixture-solution"; };
@@ -276,7 +278,7 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
 
   new_home infisical-identity held
   run ${unchecked "stub-work-laptop"} --json
-  expect tailscale.status '"not checked"' "another machine"
+  [ "$(login github/packages-token)" = 'not checked None {} npm' ] || fail "another machine: a secret is not checked"
   expect checked false "another machine"
   expect session.state '"not checked"' "another machine's session env file"
   untouched "another machine"
@@ -284,7 +286,7 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
 
   run ${unchecked "stub-gaming-desktop"} --json
   [ "$(login github/cli)" = 'not checked None {} gh' ] || fail "another machine's login names no provider reason, since a login never asks the provider"
-  expect tailscale.status '"not checked"' "another machine with no Infisical project, known from the flake"; unconfigured "another machine with no Infisical project, known from the flake"
+  case $(login github/packages-token) in 'not checked None {"provider": "provider not configured: no Infisical project '*) ;; *) fail "another machine with no Infisical project, known from the flake" ;; esac
   untouched "another machine with no Infisical project"
   exits 0 "another machine with no Infisical project"
 

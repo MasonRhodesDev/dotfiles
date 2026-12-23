@@ -11,9 +11,10 @@ let
     ];
   }).config;
 
+  macJoin = import ./fixtures/mac-join.nix { inherit lib; };
   infisical = tool stub.stub-work-laptop.configuration.config;
-  bitwarden = tool stub.stub-bitwarden-server.configuration.config;
-  none = tool stub.stub-headless.configuration.config;
+  bitwarden = tool (macJoin stub.stub-bitwarden-server.configuration);
+  none = tool (macJoin stub.stub-headless.configuration);
   rbwVault = tool (vault "secret-service");
   keychainVault = tool (vault "keychain");
   vaultPackages = map lib.getName (vault "secret-service").home.packages;

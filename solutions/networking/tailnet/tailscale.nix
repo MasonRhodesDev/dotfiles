@@ -44,6 +44,63 @@ let
     exit 0
   '';
 
+  joinByHand = pkgs: pkgs.writeShellScript "tailscale-join-by-hand" ''
+    profile=$1 tailnet=$2 root_program=$3
+    jq=${pkgs.jq}/bin/jq
+
+    say() {
+      printf '%s\n' "tailscale: $1" "''${@:2}"
+      exit 0
+    }
+
+    field() { $jq -r "$1 // empty" <<< "$2" 2>/dev/null; }
+
+    on_nixos() (
+      ID= ID_LIKE=
+      release=''${DOTFILES_OS_RELEASE:-/etc/os-release}
+      if [ -r "$release" ]; then . "$release"; fi
+      case " $ID $ID_LIKE " in *" nixos "*) return 0 ;; *) return 1 ;; esac
+    )
+
+    other_login() {
+      tailscale switch --list --json 2>/dev/null | $jq -r --arg p "$profile" --arg t "$tailnet" '
+        def wanted: if $t != "" and (.tailnet // "") != "" then .tailnet == $t else .nickname == $p end;
+        if any(.[]; .selected and wanted) then empty else first(.[] | select(wanted) | .id) end' 2>/dev/null
+    }
+
+    join() {
+      local known operator
+      known=$(other_login)
+      operator=$(field .OperatorUser "$(tailscale debug prefs 2>/dev/null)")
+      if [ -n "$operator" ]; then operator=" --operator=$(printf %q "$operator")"; fi
+      if [ -n "$known" ]; then
+        say "$1, run:" "  sudo tailscale switch $known" ''${operator:+"  sudo tailscale set$operator"} "If the switch says that Tailscale is stopped, also run:" "  sudo tailscale up"
+      fi
+      say "$1, run:" "  sudo tailscale login$operator" "A new login starts with default tailscale settings."
+    }
+
+    if ! command -v tailscale >/dev/null 2>&1; then
+      if on_nixos; then say "the tailscale CLI is not installed. Set dotfiles.nixos.tailscale.enable = true in the NixOS modules of this machine and switch NixOS. Then switch again for the next step."; fi
+      say "the tailscale CLI is not installed. Apply the root steps, then switch again for the next step. Run:" "  sudo $root_program"
+    fi
+
+    status=$(tailscale status --json 2>/dev/null)
+    state=$(field .BackendState "$status")
+    has_login=$(field .HaveNodeKey "$status")
+    current=$(field .CurrentTailnet.Name "$status")
+    if [ "$state" = NoState ] && [ -z "$has_login" ]; then state=NeedsLogin; fi
+    case $state in
+      "") say "tailscaled is not answering. Start it, then switch again for the next step. Run:" "  sudo systemctl start tailscaled" ;;
+      NeedsLogin)
+        if [ -n "$has_login" ]; then join "the tailscale login of this machine is no longer valid. To join the $profile tailnet"; fi
+        join "this machine is not logged in to a tailnet. To join the $profile tailnet" ;;
+      *)
+        if [ -n "$tailnet" ] && [ -n "$current" ] && [ "$current" != "$tailnet" ]; then
+          join "this machine is logged in to the tailnet $current, not the $profile tailnet $tailnet. Left as it is. To take it off $current and move it to $tailnet"
+        fi ;;
+    esac
+  '';
+
   rootJoin = { pkgs, lib, user, userPath, profile, secret, fetch, tailnet, tailscale }:
     let
       keyAsUser = pkgs.writeShellScript "tailscale-key-as-user" ''exec sudo -u ${user} -H ${pkgs.coreutils}/bin/env PATH=${lib.concatStringsSep ":" userPath}:/usr/bin:/bin ${fetch} "$@"'';
@@ -73,7 +130,7 @@ let
     units = [ "tailscaled.service" ];
     script = ''
       if ! tailscale set --operator=${machine.user.name}; then
-        echo "  could not make ${machine.user.name} the tailscale operator; activation then cannot log in, so run: sudo tailscale set --operator=${machine.user.name}"
+        echo "  could not make ${machine.user.name} the tailscale operator, who changes tailscale settings without sudo. To set it, run: sudo tailscale set --operator=${machine.user.name}"
         exit 1
       fi
     '';
@@ -81,31 +138,43 @@ let
 in
 {
   name = "Tailscale";
-  description = "tailscaled on every machine, joined to the tailnet of the machine's profile with that profile's auth key from the machine's credential chain. Without the key, activation prints the manual login and goes on. A machine already logged in to a tailnet other than the one the identity names for its profile gets a warning with the switch, never a switch. Linux: distro package and unit, the user as operator. darwin: the Tailscale app with a GUI, and the open-source tailscaled as a launchd daemon on a headless Mac.";
+  description = "tailscaled, and the way onto the tailnet of the machine's profile. On Linux you join by hand: activation never joins, fetches no auth key, and prints the command when tailscaled needs a login. On a Mac, activation runs tailscale login with the profile's auth key from the machine's credential chain, and prints the manual login when that fails. A machine already logged in to a tailnet other than the one the identity names for its profile gets a warning with the command that moves it, never a move. Arch and Fedora: distro package and unit, the user as operator. NixOS: tailscaled comes from the NixOS module. darwin: the Tailscale app with a GUI, and the open-source tailscaled as a launchd daemon on a headless Mac.";
   platforms = [ "linux" "darwin" ];
 
-  home = { lib, machine, ... }:
+  home = { lib, machine, ... }: {
+    dotfiles.fragments."bash/completions" = lib.mkIf (lib.elem "bash" machine.enabled) "gen tailscale tailscale completion bash\n";
+  };
+
+  linux.home = { config, lib, pkgs, machine, identity, ... }:
     let inherit (machine.traits) profile; in
     {
-      dotfiles.fragments."bash/completions" = lib.mkIf (lib.elem "bash" machine.enabled) "gen tailscale tailscale completion bash\n";
-
-      dotfiles.credentials."tailscale/${profile}/authkey" = {
-        description = "Tailscale auth key that joins a machine to the ${profile} tailnet. Reusable, since every ${profile} machine uses it.";
-        to = "tailscale join (activation)";
-        deliver.file = true;
-      };
+      home.activation.tailscaleJoin = lib.hm.dag.entryAfter [ "installPackages" "linkGeneration" ] ''
+        if [[ ! -v DRY_RUN ]]; then
+          PATH=$PATH:${config.home.profileDirectory}/bin:/usr/local/bin:/usr/bin:/run/current-system/sw/bin \
+            ${joinByHand pkgs} ${profile} ${lib.escapeShellArg (identity.tailnets.${profile} or "")} ${config.dotfiles.rootApply}/bin/dotfiles-root-apply
+        fi
+      '';
     };
 
-  linux.home = userJoin;
-
-  darwin.home = { lib, pkgs, machine, ... }@args: lib.mkIf (!machine.traits.headless) (lib.mkMerge [
-    (userJoin args)
-    {
-      home.packages = [
-        (pkgs.writeShellScriptBin "tailscale" ''exec /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"'')
-      ];
-    }
-  ]);
+  darwin.home = { lib, pkgs, machine, ... }@args:
+    let inherit (machine.traits) profile; in
+    lib.mkMerge [
+      {
+        dotfiles.credentials."tailscale/${profile}/authkey" = {
+          description = "Tailscale auth key that joins a machine to the ${profile} tailnet. Reusable, since every ${profile} machine uses it.";
+          to = "tailscale join (activation)";
+          deliver.file = true;
+        };
+      }
+      (lib.mkIf (!machine.traits.headless) (lib.mkMerge [
+        (userJoin args)
+        {
+          home.packages = [
+            (pkgs.writeShellScriptBin "tailscale" ''exec /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"'')
+          ];
+        }
+      ]))
+    ];
 
   linux.root = root;
 

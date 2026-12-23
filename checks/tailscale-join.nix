@@ -1,6 +1,7 @@
 { pkgs, stub }:
 let
-  step = name: pkgs.writeText "tailscale-join-${name}" stub.${name}.configuration.config.home.activation.tailscaleJoin.data;
+  macJoin = import ./fixtures/mac-join.nix { inherit (pkgs) lib; };
+  step = name: pkgs.writeText "tailscale-join-${name}" (macJoin stub.${name}.configuration).home.activation.tailscaleJoin.data;
 in
 pkgs.runCommand "check-tailscale-join" { } ''
   set -u
@@ -220,7 +221,7 @@ pkgs.runCommand "check-tailscale-join" { } ''
   ! grep -q '^infisical' "$log/calls" || fail "a project in machine.env alone never runs infisical"
 
   defaults
-  said=$(PATH=$fakes/with:${pkgs.coreutils}/bin LOG=$log ${stub.stub-work-laptop.configuration.config.dotfiles.credential}/bin/dotfiles-credential get tailscale/personal/authkey 2>&1) && status=0 || status=$?
+  said=$(PATH=$fakes/with:${pkgs.coreutils}/bin LOG=$log ${(macJoin stub.stub-work-laptop.configuration).dotfiles.credential}/bin/dotfiles-credential get tailscale/personal/authkey 2>&1) && status=0 || status=$?
   [ "$status" = 2 ] || fail "a secret the machine did not declare is refused: exit $status"
   ! grep -q '^infisical' "$log/calls" 2>/dev/null || fail "a secret the machine did not declare never reaches the provider"
 
