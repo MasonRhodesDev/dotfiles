@@ -95,6 +95,22 @@
         luac -p ${./init.lua}
       '';
 
+    keymap-hotkeys =
+      let
+        clashes = import ./hotkey-clashes.nix { inherit lib; };
+      in
+      pkgs.runCommand "keymap-hotkeys"
+        {
+          failures = lib.concatMapStrings (f: "FAIL ${f}\n") clashes.failures;
+          inherit (clashes) compared;
+        } ''
+        if [ -n "$failures" ]; then
+          printf '%s' "$failures"
+          exit 1
+        fi
+        echo "ok $compared" | tee $out
+      '';
+
     keymap-parity = pkgs.runCommand "keymap-parity"
       {
         nativeBuildInputs = [ pkgs.lua5_4 ];
