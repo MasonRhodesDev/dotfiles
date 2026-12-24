@@ -176,6 +176,10 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     run present ${pkgs.runtimeShell} -c '"$@" 2>&1 > "$LOG/stdout"' fetch $traced ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
     [ "$status" = 0 ] && [ "$(cat "$log/stdout")" = fixture-nomad-token ] || fail "a fetch under '$traced' still answers"
     case $said in *fixture-nomad-token* | *fixture-access-token*) fail "a fetch under '$traced' traces neither the value nor the token" ;; esac
+
+    run present $traced ${wrapper} version
+    [ "$status" = 0 ] && nomad_got fixture-nomad-token http://nomad.example.invalid:4646 || fail "nomad under '$traced' still gets the token"
+    case $said in *fixture-nomad-token* | *fixture-access-token*) fail "nomad under '$traced' traces no token" ;; esac
   done
 
   run absent ${pkgs.runtimeShell} -c '( KEY=$("$@") && export KEY && fixture-command )' fetch ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain

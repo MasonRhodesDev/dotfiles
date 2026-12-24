@@ -23,6 +23,7 @@ in
   }).bws;
 
   list = pkgs.writeShellScript "bitwarden-list" ''
+    set +x
     project=$1
     credentials=$HOME/.config/bitwarden/machine.env
     fail() { echo "$*" >&2; exit 3; }

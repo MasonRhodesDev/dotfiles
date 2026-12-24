@@ -7,7 +7,7 @@ let
 in
 pkgs.writeScript "nomad" ''
   #!${pkgs.runtimeShell} -p
-  set -u
+  set -u +x
 
   if [ -z "''${NOMAD_ADDR-}" ]; then NOMAD_ADDR=${lib.escapeShellArg address}; fi
   export NOMAD_ADDR

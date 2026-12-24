@@ -5,6 +5,9 @@ let
   project = name: (config name).home.file.".config/infisical/project.json".source or "";
   carried = name: pkgs.writeText "infisical-warnings-${name}" (config name).home.extraBuilderCommands;
   provider = (config "stub-work-laptop").dotfiles.credentialProvider.get;
+  presence = (config "stub-work-laptop").dotfiles.credentialProvider.has;
+  inherit (import ../solutions/secrets/runtime/_infisical.nix { inherit pkgs; machine = stub.stub-work-laptop; }) login;
+  machineEnv = import ../solutions/secrets/runtime/_credentials.nix { inherit pkgs; };
   credential = "${(config "stub-work-laptop").dotfiles.credential}/bin/dotfiles-credential";
   conditions = name: pkgs.writeText "infisical-conditions-${name}" (lib.concatMapStrings
     (s: "${s} ${toString (config name).systemd.user.services.${s}.Unit.ConditionPathExists}\n")
@@ -166,6 +169,17 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
   [ "$(cat "$log/run" 2>/dev/null)" = "$(printf '%s\n' run --watch --silent --projectId=example-project --env=example-env --path=/example-path -- fixture-command --flag)" ] \
     || fail "infisical-exec runs the command with the rendered project, environment and path"
   identity_only "infisical-exec"
+
+  traced() {
+    run 10 ${pkgs.bash}/bin/bash -c '"$@" 2>&1 > /dev/null' traced ${pkgs.bash}/bin/bash -x "$@"
+    [ "$status" = 0 ] || fail "$(basename "$1") under bash -x still works, not exit $status"
+    case $said in *"$secret"* | *fixture-token* | *"fixture value"*) fail "$(basename "$1") under bash -x traces no secret" ;; esac
+  }
+  traced "$exec" fixture-command
+  traced ${login}
+  traced ${machineEnv} "$scratch/.config/infisical/machine.env" Infisical INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET
+  traced ${provider} example/fixture-key
+  traced ${presence} example/fixture-key
 
   home "" yes
   run 10 ${pkgs.bash}/bin/bash "$exec" fixture-command

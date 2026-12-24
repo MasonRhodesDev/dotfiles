@@ -15,6 +15,7 @@
         if infisical.project == null then "no Infisical project for this machine (private.infisical.projectId and .environment in its entry)" else null;
 
       dotfiles.credentialProvider.has = pkgs.writeShellScript "infisical-presence" ''
+        set +x
         project=${lib.escapeShellArg (project.projectId or "")}
         environment=${lib.escapeShellArg (project.environment or "")}
 
@@ -41,6 +42,7 @@
       '';
 
       dotfiles.credentialProvider.get = pkgs.writeShellScript "infisical-secret" ''
+        set +x
         name=$1
         ${infisical.locate}
         project=${lib.escapeShellArg (project.projectId or "")}

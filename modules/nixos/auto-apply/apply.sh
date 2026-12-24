@@ -1,3 +1,4 @@
+set +x
 profile=/nix/var/nix/profiles/system
 history=$STATE_DIRECTORY/history
 public='' private=''

@@ -1,6 +1,7 @@
 { pkgs }:
 pkgs.writeScript "machine-env" ''
   #!${pkgs.runtimeShell} -p
+  set +x
   credentials=$1 service=$2
   shift 2
   fail() { echo "$*" >&2; exit 3; }

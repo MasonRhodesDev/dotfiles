@@ -26,6 +26,7 @@ in
           changed=1
         fi
       '' + lib.optionalString signs ''
+        set +x
         key=$dir/dotfiles-signing.sec
         signing=$dir/dotfiles-signing.conf
         problem=

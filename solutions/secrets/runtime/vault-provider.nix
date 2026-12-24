@@ -7,6 +7,7 @@
   home = { pkgs, ... }:
     let
       vault = ''
+        set +x
         jq=${pkgs.jq}/bin/jq
         rbw_ready() { command -v rbw >/dev/null 2>&1 && rbw unlocked >/dev/null 2>&1; }
         bw_ready() { command -v bw >/dev/null 2>&1 && [ "$(bw status --nointeraction 2>/dev/null | $jq -r '.status // empty' 2>/dev/null)" = unlocked ]; }

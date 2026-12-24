@@ -16,6 +16,7 @@ let
   bitwarden = tool (macJoin stub.stub-bitwarden-server.configuration);
   none = tool (macJoin stub.stub-headless.configuration);
   rbwVault = tool (vault "secret-service");
+  vaultProvider = (vault "secret-service").dotfiles.credentialProvider;
   keychainVault = tool (vault "keychain");
   vaultPackages = map lib.getName (vault "secret-service").home.packages;
   secretsProject = stub.stub-bitwarden-server.private.bitwarden.secretsProject;
@@ -214,6 +215,20 @@ pkgs.runCommand "check-credential-chain" { } ''
   home rbw-unlocked bw-unlocked bw-items=fixture/token gh-login
   get ${rbwVault} all fixture/token
   answered derived "an unlocked rbw without the item does not fall back to bw, and derive answers"
+
+  traced() {
+    rm -rf "$log" && mkdir -p "$log"
+    err=$(cd "$scratch" && env -i HOME="$scratch" LOG="$log" FAKE="$fake" SENTINEL="$sentinel" BW_SESSION="$SESSION" \
+      PATH="$fakes/all:${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin" ${pkgs.runtimeShell} -x "$@" 2>&1 > /dev/null) && status=0 || status=$?
+    [ "$status" = 0 ] || fail "$(basename "$1") under bash -x still works, not exit $status"
+    out_seen=
+    leaks "$(basename "$1") under bash -x"
+  }
+  for unlocked in rbw bw; do
+    home $unlocked-unlocked $unlocked-items=fixture/token
+    traced ${vaultProvider.get} fixture/token
+    traced ${vaultProvider.has} fixture/token
+  done
 
   home bw-items=fixture/token gh-login
   SESSION=
