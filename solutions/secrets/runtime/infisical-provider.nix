@@ -1,6 +1,6 @@
 {
   name = "Infisical secrets provider";
-  description = "Reads a named secret from Infisical at activation with the machine identity in ~/.config/infisical/machine.env, and takes only the client id and secret from that file. The name tailscale/work/authkey is the secret AUTHKEY in the folder /tailscale/work, outside the folder whose keys the session env writer exports into every shell. Project and environment come from the machine's private entry.";
+  description = "Reads a named secret from Infisical with the machine identity in ~/.config/infisical/machine.env, and takes only the client id and secret from that file. The name github/packages-token is the secret PACKAGES_TOKEN in the folder /github, outside the folder whose keys the session env writer exports into every shell. Project and environment come from the machine's private entry.";
   platforms = [ "linux" "darwin" ];
   when.secrets = "infisical";
   requires = [ "infisical-sync" ];

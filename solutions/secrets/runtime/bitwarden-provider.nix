@@ -1,6 +1,6 @@
 {
   name = "Bitwarden secrets provider";
-  description = "Reads a named secret from Bitwarden Secrets Manager at activation with the machine access token in ~/.config/bitwarden/machine.env, and takes only BWS_ACCESS_TOKEN from that file. The name tailscale/work/authkey is the secret whose key is exactly tailscale/work/authkey in the machine's secrets project, a project apart from the env project that the session env writer exports into every shell. Project ids and the server come from the machine's private entry.";
+  description = "Reads a named secret from Bitwarden Secrets Manager with the machine access token in ~/.config/bitwarden/machine.env, and takes only BWS_ACCESS_TOKEN from that file. The name github/packages-token is the secret whose key is exactly github/packages-token in the machine's secrets project, a project apart from the env project that the session env writer exports into every shell. Project ids and the server come from the machine's private entry.";
   platforms = [ "linux" "darwin" ];
   when.secrets = "bitwarden";
   requires = [ "bitwarden-sync" ];

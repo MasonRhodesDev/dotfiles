@@ -36,8 +36,9 @@ let
   daemons = m: lib.filterAttrs (name: _: name != "activate-system") (system m).launchd.daemons;
   sshd = m: { keys = (system m).users.users.${m.user.name}.openssh.authorizedKeys.keys; inherit ((system m).services.openssh) extraConfig; };
   rbwPinentry = m: ((home m).dotfiles.mutable."Library/Application Support/rbw/config.json" or { json = { }; }).json.pinentry or null;
-  rootJoin = m: lib.hasInfix "-tailscale-join " (system m).system.activationScripts.postActivation.text;
-  userJoin = m: (home m).home.activation ? tailscaleJoin;
+  rootStep = m: lib.hasInfix "-tailscale-join-by-hand " (system m).system.activationScripts.postActivation.text;
+  userStep = m: lib.hasInfix "-tailscale-join-by-hand " ((home m).home.activation.tailscaleJoin.data or "");
+  authKeys = m: lib.filter (lib.hasPrefix "tailscale/") (lib.attrNames (home m).dotfiles.credentials);
   xcodeSetup = m: lib.hasInfix "-xcode-setup " (system m).system.activationScripts.postActivation.text;
   nodeOnSshPath = m: (home m).home.file ? ".local/bin/node";
   serveSimOnSshPath = m: (home m).home.file ? ".local/bin/serve-sim";
@@ -57,9 +58,10 @@ expect "the headless Mac server with ios-dev gets only the Orca cask and its tap
 ++ lib.concatLists (lib.mapAttrsToList (name: d: expect "the ${name} daemon runs as the user" (d.serviceConfig.UserName or null) server.user.name)
     (removeAttrs (daemons server) [ "tailscaled" ]))
 ++ expect "the headless Mac server runs the open-source tailscaled" (system server).services.tailscale.enable true
-++ holds "the headless Mac server joins the tailnet as root in system activation, since its tailscaled has no user operator" (rootJoin server && !userJoin server)
-++ holds "the same Mac with a GUI joins as the user through the Tailscale app, not as root" (userJoin serverWithGui && !rootJoin serverWithGui)
-++ holds "a Mac laptop joins as the user" (userJoin stub.stub-thin-mac && !rootJoin stub.stub-thin-mac)
+++ holds "the headless Mac server looks at its tailscaled as root in system activation, and never joins" (rootStep server && !userStep server)
+++ holds "the same Mac with a GUI asks the Tailscale app as the user, not as root, and never joins" (userStep serverWithGui && !rootStep serverWithGui)
+++ holds "a Mac laptop asks the Tailscale app as the user, and never joins" (userStep stub.stub-thin-mac && !rootStep stub.stub-thin-mac)
+++ lib.concatMap (m: expect "${m.name} declares no Tailscale auth key" (authKeys m) [ ]) [ server serverWithGui stub.stub-thin-mac ]
 ++ expect "the T3 daemon runs t3 for LAN and tailnet access" (daemons server).t3code.serviceConfig.ProgramArguments [ "/Users/alex/.local/bin/t3" "--lan" "--no-browser" ]
 ++ holds "herdr comes from Homebrew on the Mac server" (lib.elem "herdr" (map (b: b.name or b) (system server).homebrew.brews))
 ++ expect "the same Mac with a GUI starts no service daemon" (lib.attrNames (daemons serverWithGui)) [ ]

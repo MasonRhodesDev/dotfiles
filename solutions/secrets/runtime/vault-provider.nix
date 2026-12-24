@@ -1,6 +1,6 @@
 {
   name = "Bitwarden personal vault provider";
-  description = "Reads a named credential from the owner's personal Bitwarden vault, through rbw or the official bw CLI, whichever is installed and unlocked; a locked or missing vault falls through to the next tier. The name tailscale/work/authkey is the vault item of that name, and its password field is the value. Installs both rbw and bw.";
+  description = "Reads a named credential from the owner's personal Bitwarden vault, through rbw or the official bw CLI, whichever is installed and unlocked; a locked or missing vault falls through to the next tier. The name github/packages-token is the vault item of that name, and its password field is the value. Installs both rbw and bw.";
   platforms = [ "linux" "darwin" ];
   when.secrets = "bitwarden-vault";
 

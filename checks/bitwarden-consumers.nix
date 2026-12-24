@@ -5,7 +5,7 @@ let
     (let entry = import ../private-stub/machines/stub-bitwarden-server.nix; in entry // { private = removeAttrs entry.private [ "bitwarden" ]; });
   carried = m: pkgs.writeText "bitwarden-warnings-${m.name}" m.configuration.config.home.extraBuilderCommands;
   config = machine.configuration.config;
-  join = pkgs.writeText "tailscale-join-bitwarden" (import ./fixtures/mac-join.nix { inherit lib; } machine.configuration).home.activation.tailscaleJoin.data;
+  credential = "${config.dotfiles.credential}/bin/dotfiles-credential";
   project = config.home.file.".config/bitwarden/project.json".source;
   exec = config.home.file.".local/bin/bitwarden-exec".source;
   sync = config.dotfiles.sessionSource;
@@ -35,15 +35,6 @@ pkgs.runCommand "check-bitwarden-consumers" { } ''
   [ -r "$API/$3.json" ] || { echo "Error: 404 Not Found" >&2; exit 1; }
   cat "$API/$3.json"
   EOF
-  cat > "$fakes/without/tailscale" <<'EOF'
-  #!${pkgs.runtimeShell}
-  echo "tailscale $*" >> "$LOG/calls"
-  case $1 in
-    status) echo '{"BackendState": "NeedsLogin"}' ;;
-    switch) echo '[]' ;;
-    login) for a in "$@"; do case $a in --auth-key=file:*) cat "''${a#--auth-key=file:}" > "$LOG/key" ;; esac; done ;;
-  esac
-  EOF
   cat > "$fakes/without/show" <<'EOF'
   #!${pkgs.runtimeShell}
   printf '%s\n' "$@" > "$LOG/argv"
@@ -60,10 +51,10 @@ pkgs.runCommand "check-bitwarden-consumers" { } ''
     printf '%s' "$token" > "$api/token"
     printf '%s\n' '[{"key": "FIXTURE_KEY", "value": "fixture value"}, {"key": "not-a-name", "value": "x"}, {"key": "PATH", "value": "/fixture"}]' > "$api/"${env}.json
     case $1 in
-      ok) echo "[{\"key\": \"tailscale/work/authkey\", \"value\": \"$key\"}, {\"key\": \"OTHER\", \"value\": \"x\"}]" ;;
+      ok) echo "[{\"key\": \"github/packages-token\", \"value\": \"$key\"}, {\"key\": \"OTHER\", \"value\": \"x\"}]" ;;
       absent) echo '[{"key": "OTHER", "value": "x"}]' ;;
-      empty) echo '[{"key": "tailscale/work/authkey", "value": ""}]' ;;
-      duplicate) echo "[{\"key\": \"tailscale/work/authkey\", \"value\": \"$key\"}, {\"key\": \"tailscale/work/authkey\", \"value\": \"other\"}]" ;;
+      empty) echo '[{"key": "github/packages-token", "value": ""}]' ;;
+      duplicate) echo "[{\"key\": \"github/packages-token\", \"value\": \"$key\"}, {\"key\": \"github/packages-token\", \"value\": \"other\"}]" ;;
       missing) rm "$api/"${env}.json ;;
       offline) touch "$api/offline" ;;
     esac > "$api/"${secrets}.json
@@ -112,65 +103,67 @@ pkgs.runCommand "check-bitwarden-consumers" { } ''
   said=$(cat ${project})
   [ "$said" = '{"envProject":'"\"$(echo ${env})\""'}' ] || fail "project.json holds the env project from the private entry and nothing else"
 
-  activate() { run 60 "$1" ${pkgs.bash}/bin/bash -c "set -euo pipefail; source ${join}"; }
+  get() {
+    run 60 "$1" ${pkgs.bash}/bin/bash -c '"$0" get github/packages-token > "$LOG/key"' ${credential}
+  }
+  answered() {
+    [ "$status" = 0 ] && [ "$(cat "$log/key")" = "$key" ] || fail "$1: the key from Bitwarden comes out intact"
+    served "$1"
+  }
   manual() {
-    [ "$status" = 0 ] || fail "$1: activation exits $status"
-    case $said in *"$2"*"To join the work tailnet by hand, run: tailscale login --nickname=work"*) ;; *) fail "$1: the manual login is printed after '$2'" ;; esac
-    ! grep -q '^tailscale login' "$log/calls" 2>/dev/null || fail "$1: no login is attempted"
+    [ "$status" = 3 ] || fail "$1: get exits 3, not $status"
+    case $said in *"$2"*"run: dotfiles-credential set github/packages-token"*) ;; *) fail "$1: the manual step is printed after '$2'" ;; esac
+    [ ! -s "$log/key" ] || fail "$1: nothing is on stdout"
     private "$1"
   }
 
   api ok; home yes
-  activate with
-  [ "$status" = 0 ] || fail "the key is fetched: activation exits $status"
-  [ "$(cat "$log/key" 2>/dev/null)" = "$key" ] || fail "the key from Bitwarden reaches tailscale login intact"
+  get with
+  answered "the provider"
   grep -q -- "^bws secret list $(echo ${secrets}) " "$log/calls" || fail "the provider lists only the secrets project"
   ! grep -q -- "^bws secret list $(echo ${env})" "$log/calls" || fail "the provider never reads the env project"
-  case $said in *"joined the work tailnet"*) ;; *) fail "the join is reported" ;; esac
-  served "the provider"
 
   api ok; home yes
-  activate without
+  get without
   manual "bws is missing" "the bws CLI is not installed"
 
   api ok; home no
-  activate with
+  get with
   manual "no machine.env" "not logged in to Bitwarden Secrets Manager"
   [ ! -e "$log/calls" ] || ! grep -q '^bws' "$log/calls" || fail "no machine.env: bws never runs"
 
   api ok; home empty
-  activate with
+  get with
   manual "an empty token" "machine.env sets no BWS_ACCESS_TOKEN, so Bitwarden Secrets Manager is not asked"
   [ ! -e "$log/calls" ] || ! grep -q '^bws' "$log/calls" || fail "an empty token: bws never runs"
 
   api ok; home exported
-  activate with
-  [ "$(cat "$log/key" 2>/dev/null)" = "$key" ] || fail "a token on an export line, as the Infisical loader reads it, is used"
-  served "an exported token"
+  get with
+  answered "a token on an export line, as the Infisical loader reads it"
 
   api offline; home yes
-  activate with
+  get with
   manual "offline" "could not list the Bitwarden project"
 
   api missing; home yes
-  activate with
+  get with
   manual "a wrong project" "could not list the Bitwarden project"
 
   api ok; home yes; printf '%s' wrong-token > "$api/token"
-  activate with
+  get with
   manual "a refused token" "could not list the Bitwarden project"
 
   api absent; home yes
-  activate with
-  manual "the secret is absent" "Bitwarden has no tailscale/work/authkey in the project"
+  get with
+  manual "the secret is absent" "Bitwarden has no github/packages-token in the project"
 
   api empty; home yes
-  activate with
-  manual "the secret is empty" "Bitwarden has no tailscale/work/authkey in the project"
+  get with
+  manual "the secret is empty" "Bitwarden has no github/packages-token in the project"
 
   api duplicate; home yes
-  activate with
-  manual "the secret is named twice" "Bitwarden has 2 secrets named tailscale/work/authkey"
+  get with
+  manual "the secret is named twice" "Bitwarden has 2 secrets named github/packages-token"
 
   api ok; home yes
   run 5 with ${pkgs.bash}/bin/bash -c "exec ${sync} > $TMPDIR/sent"

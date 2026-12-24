@@ -203,7 +203,7 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
     [ "$status" = 3 ] || fail "infisical-exec with an empty credential ($missing) exits 3, not $status"
     case $said in *"sets no INFISICAL_CLIENT_"*) ;; *) fail "infisical-exec with an empty credential ($missing) says which" ;; esac
     untouched "infisical-exec with an empty credential ($missing)"
-    run 10 ${pkgs.bash}/bin/bash ${provider} tailscale/work/authkey
+    run 10 ${pkgs.bash}/bin/bash ${provider} github/packages-token
     [ "$status" != 0 ] || fail "the secret provider with an empty credential ($missing) exits non-zero, so its consumer falls back"
     untouched "the secret provider with an empty credential ($missing)"
   done
