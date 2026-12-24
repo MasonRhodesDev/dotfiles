@@ -11,10 +11,10 @@ let
     ];
   }).config;
 
-  macJoin = import ./fixtures/mac-join.nix { inherit lib; };
   infisical = tool stub.stub-work-laptop.configuration.config;
-  bitwarden = tool (macJoin stub.stub-bitwarden-server.configuration);
-  none = tool (macJoin stub.stub-headless.configuration);
+  bitwarden = tool stub.stub-bitwarden-server.configuration.config;
+  projectless = tool stub.stub-gaming-desktop.configuration.config;
+  none = tool stub.stub-headless.configuration.config;
   rbwVault = tool (vault "secret-service");
   keychainVault = tool (vault "keychain");
   vaultPackages = map lib.getName (vault "secret-service").home.packages;
@@ -28,7 +28,7 @@ pkgs.runCommand "check-credential-chain" { } ''
   fake=$TMPDIR/fake
   log=$TMPDIR/log
   scratch=$TMPDIR/home
-  mkdir -p "$fakes/all" "$fakes/no-vault"
+  mkdir -p "$fakes/all" "$fakes/no-vault" "$fakes/no-provider"
 
   cat > "$fakes/all/secret-tool" <<'EOF'
   #!${pkgs.runtimeShell}
@@ -56,8 +56,9 @@ pkgs.runCommand "check-credential-chain" { } ''
   cat > "$fakes/all/infisical" <<'EOF'
   #!${pkgs.runtimeShell}
   printf '%s\n' "infisical $*" >> "$LOG/argv"
+  for v in INFISICAL_PROJECT_ID INFISICAL_ENV INFISICAL_PATH; do [ -z "''${!v+x}" ] || echo "$v" >> "$LOG/leaked"; done
   case $1 in
-    login) [ "''${INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET-}" = "client-$SENTINEL" ] && echo "itoken-$SENTINEL" ;;
+    login) [ ! -e "$FAKE/infisical-refuses" ] && [ "''${INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET-}" = "client-$SENTINEL" ] && echo "itoken-$SENTINEL" ;;
     export)
       [ "''${INFISICAL_TOKEN-}" = "itoken-$SENTINEL" ] && [ ! -e "$FAKE/infisical-down" ] || exit 1
       case " $* " in
@@ -71,7 +72,7 @@ pkgs.runCommand "check-credential-chain" { } ''
   #!${pkgs.runtimeShell}
   printf '%s\n' "bws $*" >> "$LOG/argv"
   [ "''${BWS_ACCESS_TOKEN-}" = "$TOKEN" ] && [ ! -e "$FAKE/bws-down" ] || { echo "Error: error sending request" >&2; exit 1; }
-  if [ -e "$FAKE/bws-held" ]; then printf '[{"key": "tailscale/work/authkey", "value": "bws-%s"}]\n' "$SENTINEL"; else echo '[]'; fi
+  if [ -e "$FAKE/bws-held" ]; then printf '[{"key": "github/packages-token", "value": "bws-%s"}]\n' "$SENTINEL"; else echo '[]'; fi
   EOF
   cat > "$fakes/all/rbw" <<'EOF'
   #!${pkgs.runtimeShell}
@@ -99,6 +100,7 @@ pkgs.runCommand "check-credential-chain" { } ''
   EOF
   chmod +x "$fakes/all"/*
   for f in secret-tool security infisical bws gh; do ln -s "$fakes/all/$f" "$fakes/no-vault/$f"; done
+  ln -s "$fakes/all/secret-tool" "$fakes/no-provider/secret-tool"
 
   failures=0
   fail() { echo "FAIL $1"; printf '%s\n' "$err" | sed 's/^/  said: /'; sed 's/^/  call: /' "$log/argv" 2>/dev/null || true; failures=$((failures + 1)); }
@@ -181,25 +183,69 @@ pkgs.runCommand "check-credential-chain" { } ''
   get ${infisical} no-vault github/packages-token
   manual "nothing anywhere" "local store: no keyring item service=dotfiles account=github/packages-token" "provider: Infisical has no PACKAGES_TOKEN in /github" "derive: gh auth token gave nothing" "run: dotfiles-credential set github/packages-token"
 
-  home stored=tailscale/work/authkey bws-held
-  get ${bitwarden} no-vault tailscale/work/authkey
+  home infisical-held
+  get ${infisical} no-provider github/packages-token
+  manual "no infisical CLI" "provider: the infisical CLI is not installed"
+
+  home infisical-held
+  rm "$scratch/.config/infisical/machine.env"
+  get ${infisical} no-vault github/packages-token
+  manual "no machine identity" "provider: not logged in to Infisical"
+  skipped infisical "no machine identity"
+
+  home infisical-held infisical-refuses
+  get ${infisical} no-vault github/packages-token
+  manual "a refused login" "provider: Infisical refused the login or could not be reached"
+
+  home infisical-down
+  get ${infisical} no-vault github/packages-token
+  manual "a failed export" "provider: could not read /github from Infisical"
+
+  machine_env_project() { printf '%s\n' INFISICAL_PROJECT_ID=machine-env-project INFISICAL_ENV=machine-env-env INFISICAL_PATH=/machine-env >> "$scratch/.config/infisical/machine.env"; }
+  home infisical-held
+  machine_env_project
+  get ${infisical} no-vault github/packages-token
+  answered infisical "machine.env names a project"
+  grep -q -- '--projectId example-project --env example-env --path /github' "$log/argv" || fail "machine.env names a project: the export reads the private entry's project and environment"
+  [ ! -s "$log/leaked" ] || fail "machine.env names a project: infisical never sees $(tr '\n' ' ' < "$log/leaked")"
+
+  home infisical-held
+  machine_env_project
+  get ${projectless} no-vault github/packages-token
+  manual "a project in machine.env alone" "provider: no Infisical project for this machine"
+  skipped infisical "a project in machine.env alone"
+
+  home infisical-held
+  get ${infisical} no-vault fixture/undeclared
+  [ "$status" = 2 ] || fail "a secret the machine did not declare is refused: exit $status"
+  skipped infisical "a secret the machine did not declare"
+
+  home stored=github/packages-token bws-held
+  get ${bitwarden} no-vault github/packages-token
   answered file "the headless file store first"
   skipped bws "the headless file store first"
 
-  home stored=tailscale/work/authkey bws-held
-  echo readable-by-others > "$scratch/.local/state/dotfiles/credentials/tailscale/work/authkey"
-  chmod 644 "$scratch/.local/state/dotfiles/credentials/tailscale/work/authkey"
-  get ${bitwarden} no-vault tailscale/work/authkey
+  home stored=github/packages-token bws-held
+  echo readable-by-others > "$scratch/.local/state/dotfiles/credentials/github/packages-token"
+  chmod 644 "$scratch/.local/state/dotfiles/credentials/github/packages-token"
+  get ${bitwarden} no-vault github/packages-token
   answered bws "a stored file others can read is refused, and Bitwarden Secrets Manager answers"
 
+  home stored=github/packages-token
+  echo readable-by-others > "$scratch/.local/state/dotfiles/credentials/github/packages-token"
+  chmod 644 "$scratch/.local/state/dotfiles/credentials/github/packages-token"
+  get ${none} no-vault github/packages-token
+  [ "$status" = 3 ] && [ -z "$value" ] || fail "a stored file others can read is never used"
+  case $err in *"credentials/github/packages-token is readable by others, so it is not used"*) ;; *) fail "a stored file others can read: get says why" ;; esac
+
   home bws-held
-  get ${bitwarden} no-vault tailscale/work/authkey
+  get ${bitwarden} no-vault github/packages-token
   answered bws "no stored file falls through to Bitwarden Secrets Manager"
   grep -q "^bws secret list ${secretsProject} " "$log/argv" || fail "Bitwarden Secrets Manager is asked for the machine's secrets project"
 
   home bws-down
-  get ${bitwarden} no-vault tailscale/work/authkey
-  manual "Bitwarden offline and no derive" "local store: no file ~/.local/state/dotfiles/credentials/tailscale/work/authkey" "provider: could not list the Bitwarden project" "run: dotfiles-credential set tailscale/work/authkey"
+  get ${bitwarden} no-vault github/packages-token
+  manual "Bitwarden offline and no derive" "local store: no file ~/.local/state/dotfiles/credentials/github/packages-token" "provider: could not list the Bitwarden project" "run: dotfiles-credential set github/packages-token"
 
   home rbw-unlocked rbw-items=fixture/token bw-unlocked bw-items=fixture/token gh-login
   SESSION=session-$sentinel
@@ -254,13 +300,13 @@ pkgs.runCommand "check-credential-chain" { } ''
   [ "$status" = 3 ] || fail "a value the Keychain command cannot carry is refused, not exit $status"
   leaks "a refused Keychain value"
 
-  home stored=tailscale/personal/authkey
-  get ${none} no-vault tailscale/personal/authkey
+  home stored=github/packages-token
+  get ${none} no-vault github/packages-token
   answered file "secrets = none still has the local store"
 
   home
-  get ${none} no-vault tailscale/personal/authkey
-  manual "secrets = none" "provider: this machine has no secrets provider" "run: dotfiles-credential set tailscale/personal/authkey"
+  get ${none} no-vault github/packages-token
+  manual "secrets = none" "provider: this machine has no secrets provider" "run: dotfiles-credential set github/packages-token"
 
   for wanted in rbw bitwarden-cli; do
     case " ${toString vaultPackages} " in *" $wanted "*) ;; *) err="${toString vaultPackages}"; fail "the vault provider installs $wanted" ;; esac

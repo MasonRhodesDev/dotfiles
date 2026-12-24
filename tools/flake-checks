@@ -19,7 +19,7 @@ GROUPS = {
     },
     "system": {
         "build-trust", "dot-switch", "github-runners", "nixos-android-emulator", "nixos-build-trust",
-        "nixos-docker-isolation", "root-apply", "root-reloads", "services", "tailscale-join",
+        "nixos-docker-isolation", "root-apply", "root-reloads", "services",
     },
 }
 SHARED = (

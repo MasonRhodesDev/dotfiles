@@ -30,7 +30,7 @@ in
     credentials = mkOption {
       type = types.attrsOf credential;
       default = { };
-      description = "Credentials a solution's consumer needs, by name, such as \"tailscale/work/authkey\", and the ways the consumer can take them. Every one is optional. Only names reach the store.";
+      description = "Credentials a solution's consumer needs, by name, such as \"github/packages-token\", and the ways the consumer can take them. Every one is optional. Only names reach the store.";
     };
 
     credentialProvider = {

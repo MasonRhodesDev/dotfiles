@@ -129,8 +129,6 @@ fromSolutions // machineChecks // {
 
   github-ssh = import ./github-ssh.nix { inherit dot lib pkgs; };
 
-  tailscale-join = import ./tailscale-join.nix { inherit pkgs stub; };
-
   tailscale-by-hand = import ./tailscale-by-hand.nix { inherit lib pkgs stub; };
 
   github-runners = import ./github-runners.nix { inherit lib pkgs stub; };

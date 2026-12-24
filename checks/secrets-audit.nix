@@ -1,11 +1,9 @@
 { lib, pkgs, stub, evalHome }:
 let
   inherit (pkgs.stdenv.hostPlatform) system;
-  macJoin = import ./fixtures/mac-join.nix { inherit lib; };
-  dotfiles = name: (macJoin stub.${name}.configuration).dotfiles;
-  live = name: (dotfiles name).secretsAudit;
+  live = name: stub.${name}.secretsAudit;
   unchecked = name: stub.${name}.secretsUnchecked.${system};
-  credentialOf = name: "${(dotfiles name).credential}/bin/dotfiles-credential";
+  credentialOf = name: "${stub.${name}.configuration.config.dotfiles.credential}/bin/dotfiles-credential";
 
   fixture = (evalHome {
     owners = { "fixture-solution#home" = "fixture-solution"; };
@@ -22,8 +20,8 @@ let
     import json, sys
     value = json.load(open(sys.argv[1]))
     steps = sys.argv[2].split(".")
-    if steps[0] == "tailscale":
-        value = [c for consumer in value["consumers"] for c in consumer["credentials"] if c["name"].startswith("tailscale/")][0]
+    if steps[0] == "packages":
+        value = [c for consumer in value["consumers"] for c in consumer["credentials"] if c["name"] == "github/packages-token"][0]
         steps = steps[1:]
     for step in steps:
         value = value[int(step)] if step.isdigit() else value[step]
@@ -52,11 +50,11 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
       echo "token-$SENTINEL" ;;
     export)
       [ "''${INFISICAL_TOKEN-}" = "token-$SENTINEL" ] && [ ! -e "$FAKE/down" ] || exit 1
-      case " $* " in *" --path /tailscale/work "*) ;; *) echo '[]'; exit 0 ;; esac
+      case " $* " in *" --path /github "*) ;; *) echo '[]'; exit 0 ;; esac
       if [ -e "$FAKE/held" ]; then
-        printf '[{"key": "AUTHKEY", "value": "%s"}, {"key": "OTHER", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL"
+        printf '[{"key": "PACKAGES_TOKEN", "value": "%s"}, {"key": "OTHER", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL"
       else
-        printf '[{"key": "AUTHKEY", "value": ""}, {"secretKey": "OTHER", "secretValue": "%s"}]\n' "$SENTINEL"
+        printf '[{"key": "PACKAGES_TOKEN", "value": ""}, {"secretKey": "OTHER", "secretValue": "%s"}]\n' "$SENTINEL"
       fi ;;
     *) exit 1 ;;
   esac
@@ -67,8 +65,8 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
   echo "bws debug $SENTINEL" >&2
   [ "''${BWS_ACCESS_TOKEN-}" = "token-$SENTINEL" ] && [ ! -e "$FAKE/down" ] || exit 1
   case $(cat "$FAKE/bws" 2>/dev/null) in
-    held) printf '[{"key": "tailscale/work/authkey", "value": "%s"}, {"key": "OTHER", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL" ;;
-    twice) printf '[{"key": "tailscale/work/authkey", "value": "%s"}, {"key": "tailscale/work/authkey", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL" ;;
+    held) printf '[{"key": "github/packages-token", "value": "%s"}, {"key": "OTHER", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL" ;;
+    twice) printf '[{"key": "github/packages-token", "value": "%s"}, {"key": "github/packages-token", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL" ;;
     garbage) echo "not a list $SENTINEL" ;;
     *) printf '[{"key": "OTHER", "value": "%s"}]\n' "$SENTINEL" ;;
   esac
@@ -142,8 +140,8 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
   }
   exits() { [ "$status" = "$1" ] || fail "$2: exits $1, not $status"; }
   untouched() { ! grep -q -e '^infisical' -e '^bws' "$log/argv" 2>/dev/null || fail "$1: asks no provider"; }
-  unreachable() { case $(is tailscale.said.provider) in '"provider unreachable: '*) ;; *) fail "$1: the provider tier says it is unreachable" ;; esac; }
-  unconfigured() { case $(is tailscale.said.provider) in '"provider not configured: '*) ;; *) fail "$1: the provider tier says it is not configured" ;; esac; }
+  unreachable() { case $(is packages.said.provider) in '"provider unreachable: '*) ;; *) fail "$1: the provider tier says it is unreachable" ;; esac; }
+  unconfigured() { case $(is packages.said.provider) in '"provider not configured: '*) ;; *) fail "$1: the provider tier says it is not configured" ;; esac; }
 
   laptop=${live "stub-work-laptop"}
   desktop=${live "stub-gaming-desktop"}
@@ -152,23 +150,23 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
 
   new_home infisical-identity held
   run "$laptop" --json
-  expect tailscale.status '"present"' "infisical holds the secret"
-  expect tailscale.name '"tailscale/work/authkey"' "the secret is named"
-  expect tailscale.solutions '["tailscale"]' "the secret names the solution that declares it"
+  expect packages.status '"present"' "infisical holds the secret"
+  expect packages.name '"github/packages-token"' "the secret is named"
+  expect packages.solutions '["node"]' "the secret names the solution that declares it"
   expect provider '"infisical"' "the audit names the provider"
   expect checked true "a run on this machine"
   exits 0 "everything is present"
-  grep -qx -- 'infisical export --format=json --silent --projectId example-project --env example-env --path /tailscale/work' "$log/argv" \
+  grep -qx -- 'infisical export --format=json --silent --projectId example-project --env example-env --path /github' "$log/argv" \
     || fail "presence reads the secret's folder in the machine's project"
   run "$laptop"
-  grep -qx '  tailscale join (activation)  (file)' <<< "$said" && grep -qx '    tailscale/work/authkey  present  provider' <<< "$said" || fail "the text names the consumer, the secret, its status and the tier that answered"
+  grep -qx '  npm  (session NODE_AUTH_TOKEN)' <<< "$said" && grep -qx '    github/packages-token  present  provider' <<< "$said" || fail "the text names the consumer, the secret, its status and the tier that answered"
 
   new_home infisical-identity held
-  echo tailscale/work/authkey > "$fake/keyring"
+  echo github/packages-token > "$fake/keyring"
   run "$laptop" --json
-  expect tailscale.status '"present"' "the keyring holds the secret"
-  expect tailscale.tier '"local store"' "the local store answers first"
-  ! grep -q -- '^infisical export .*--path /tailscale/work' "$log/argv" || fail "with the secret in the keyring, the provider is never asked for it"
+  expect packages.status '"present"' "the keyring holds the secret"
+  expect packages.tier '"local store"' "the local store answers first"
+  ! grep -q -- '^infisical export .*--path /github' "$log/argv" || fail "with the secret in the keyring, the provider is never asked for it"
 
   login() { python3 -I -c 'import json, sys
   for c in json.load(open(sys.argv[1]))["consumers"]:
@@ -191,89 +189,89 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
 
   new_home infisical-identity
   run "$laptop" --json
-  expect tailscale.status '"missing"' "infisical has the folder but an empty AUTHKEY"
+  expect packages.status '"missing"' "infisical has the folder but an empty PACKAGES_TOKEN"
   exits 0 "a missing secret"
 
   new_home infisical-identity refuse
   run "$laptop" --json
-  expect tailscale.status '"missing"' "infisical refuses the login"; unreachable "infisical refuses the login"
-  case $(is tailscale.said.provider) in *"refused the login"*) ;; *) fail "an unreachable provider says why" ;; esac
+  expect packages.status '"missing"' "infisical refuses the login"; unreachable "infisical refuses the login"
+  case $(is packages.said.provider) in *"refused the login"*) ;; *) fail "an unreachable provider says why" ;; esac
   exits 0 "an unreachable provider"
 
   new_home infisical-identity held slow
   started=$SECONDS
   run "$laptop" --timeout 1 --json
   waited=$((SECONDS - started))
-  expect tailscale.status '"missing"' "a provider that does not answer within the deadline"; unreachable "a provider that does not answer within the deadline"
-  expect tailscale.said.provider '"provider unreachable: the provider did not answer within 1 s"' "a provider past the deadline"
+  expect packages.status '"missing"' "a provider that does not answer within the deadline"; unreachable "a provider that does not answer within the deadline"
+  expect packages.said.provider '"provider unreachable: the provider did not answer within 1 s"' "a provider past the deadline"
   exits 0 "a provider past the deadline"
   [ "$waited" -lt 10 ] || fail "the audit returns at its deadline, not at the provider's own 30 s limit, and took $waited s"
 
   new_home infisical-identity held
   run "$laptop" --timeout 30 --json
-  expect tailscale.status '"present"' "a provider that answers within the deadline"
+  expect packages.status '"present"' "a provider that answers within the deadline"
 
   run "$laptop" --timeout soon
   exits 2 "a deadline that is not a number of seconds"
 
   new_home infisical-identity held down
   run "$laptop" --json
-  expect tailscale.status '"missing"' "infisical cannot export the folder"; unreachable "infisical cannot export the folder"
+  expect packages.status '"missing"' "infisical cannot export the folder"; unreachable "infisical cannot export the folder"
   exits 0 "a folder that cannot be read"
 
   new_home
   run "$laptop" --json
-  expect tailscale.status '"missing"' "no machine.env"; unconfigured "no machine.env"
-  case $(is tailscale.said.provider) in *"machine.env is missing"*) ;; *) fail "no machine.env says so" ;; esac
+  expect packages.status '"missing"' "no machine.env"; unconfigured "no machine.env"
+  case $(is packages.said.provider) in *"machine.env is missing"*) ;; *) fail "no machine.env says so" ;; esac
   untouched "no machine.env"
   exits 0 "no machine.env"
 
   new_home infisical-empty-secret held
   run "$laptop" --json
-  expect tailscale.status '"missing"' "a machine.env with an empty client secret"; unconfigured "a machine.env with an empty client secret"
+  expect packages.status '"missing"' "a machine.env with an empty client secret"; unconfigured "a machine.env with an empty client secret"
   untouched "a machine.env with an empty client secret"
 
   new_home infisical-identity held
   run "$desktop" --json
-  expect tailscale.status '"missing"' "a machine with no Infisical project"; unconfigured "a machine with no Infisical project"
-  case $(is tailscale.said.provider) in *"no Infisical project"*) ;; *) fail "no Infisical project says so" ;; esac
+  expect packages.status '"missing"' "a machine with no Infisical project"; unconfigured "a machine with no Infisical project"
+  case $(is packages.said.provider) in *"no Infisical project"*) ;; *) fail "no Infisical project says so" ;; esac
   untouched "a machine with no Infisical project"
   exits 0 "a machine with no Infisical project"
 
   new_home infisical-identity held bitwarden-token bws=held
   run "$headless" --json
-  expect tailscale.status '"missing"' "a machine with secrets = none"; unconfigured "a machine with secrets = none"
+  expect packages.status '"missing"' "a machine with secrets = none"; unconfigured "a machine with secrets = none"
   untouched "a machine with secrets = none"
   exits 0 "a machine with secrets = none"
 
   new_home bitwarden-token bws=held
   run "$bitwarden" --json
-  expect tailscale.status '"present"' "bitwarden holds the secret"
+  expect packages.status '"present"' "bitwarden holds the secret"
   expect provider '"bitwarden"' "a bitwarden audit names its provider"
   exits 0 "bitwarden holds everything"
   grep -q '^bws secret list 00000000-0000-4000-8000-0000000000e2 ' "$log/argv" || fail "presence lists the machine's secrets project"
 
   new_home bitwarden-token bws=other
   run "$bitwarden" --json
-  expect tailscale.status '"missing"' "bitwarden lacks the secret"
+  expect packages.status '"missing"' "bitwarden lacks the secret"
   exits 0 "bitwarden lacks the secret"
 
   new_home bitwarden-token bws=twice
   run "$bitwarden" --json
-  expect tailscale.status '"missing"' "bitwarden holds two secrets of that name, which the provider refuses"
+  expect packages.status '"missing"' "bitwarden holds two secrets of that name, which the provider refuses"
 
   new_home bitwarden-token bws=garbage
   run "$bitwarden" --json
-  expect tailscale.status '"missing"' "bitwarden answers with something other than a list"; unreachable "bitwarden answers with something other than a list"
+  expect packages.status '"missing"' "bitwarden answers with something other than a list"; unreachable "bitwarden answers with something other than a list"
 
   new_home bitwarden-token bws=held down
   run "$bitwarden" --json
-  expect tailscale.status '"missing"' "bws cannot list the project"; unreachable "bws cannot list the project"
-  case $(is tailscale.said.provider) in *"could not list the Bitwarden project"*) ;; *) fail "an unreachable Bitwarden says why" ;; esac
+  expect packages.status '"missing"' "bws cannot list the project"; unreachable "bws cannot list the project"
+  case $(is packages.said.provider) in *"could not list the Bitwarden project"*) ;; *) fail "an unreachable Bitwarden says why" ;; esac
 
   new_home bws=held
   run "$bitwarden" --json
-  expect tailscale.status '"missing"' "no Bitwarden token"; unconfigured "no Bitwarden token"
+  expect packages.status '"missing"' "no Bitwarden token"; unconfigured "no Bitwarden token"
   untouched "no Bitwarden token"
 
   new_home infisical-identity held
@@ -320,17 +318,17 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
     if grep -qF "$sentinel" "$log/argv" 2>/dev/null; then fail "$*: set never puts the value on a command line"; fi
   }
   new_home
-  store ${credentialOf "stub-headless"} set tailscale/personal/authkey
+  store ${credentialOf "stub-headless"} set github/packages-token
   exits 0 "set on a headless machine"
-  stored=$scratch/.local/state/dotfiles/credentials/tailscale/personal/authkey
+  stored=$scratch/.local/state/dotfiles/credentials/github/packages-token
   [ "$(cat "$stored" 2>/dev/null)" = "$sentinel" ] || fail "set stores the value without its trailing newline in the headless file store"
   [ "$(stat -c %a "$stored" 2>/dev/null)" = 600 ] || fail "the stored file is mode 600"
-  for dir in "$scratch/.local/state/dotfiles/credentials" "$scratch/.local/state/dotfiles/credentials/tailscale" "$scratch/.local/state/dotfiles/credentials/tailscale/personal"; do
+  for dir in "$scratch/.local/state/dotfiles/credentials" "$scratch/.local/state/dotfiles/credentials/github"; do
     [ "$(stat -c %a "$dir")" = 700 ] || fail "$dir is mode 700"
   done
-  value=$(env -i HOME="$scratch" PATH="${pkgs.coreutils}/bin" ${credentialOf "stub-headless"} get tailscale/personal/authkey)
+  value=$(env -i HOME="$scratch" PATH="${pkgs.coreutils}/bin" ${credentialOf "stub-headless"} get github/packages-token)
   [ "$value" = "$sentinel" ] || fail "get reads back what set stored"
-  store ${credentialOf "stub-headless"} set tailscale/work/authkey
+  store ${credentialOf "stub-headless"} set fixture/undeclared
   exits 2 "set refuses a name the machine does not declare"
 
   new_home
@@ -339,16 +337,16 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
   printf '%s\n' "secret-tool $*" >> "$LOG/argv"
   [ "$1" = store ] && cat > "$LOG/stdin"
   EOF
-  store ${credentialOf "stub-work-laptop"} set tailscale/work/authkey
+  store ${credentialOf "stub-work-laptop"} set github/packages-token
   exits 0 "set on a Linux desktop"
-  grep -qx 'secret-tool store --label dotfiles tailscale/work/authkey service dotfiles account tailscale/work/authkey' "$log/argv" || fail "set stores into the keyring item service=dotfiles account=NAME"
+  grep -qx 'secret-tool store --label dotfiles github/packages-token service dotfiles account github/packages-token' "$log/argv" || fail "set stores into the keyring item service=dotfiles account=NAME"
   [ "$(cat "$log/stdin" 2>/dev/null)" = "$sentinel" ] || fail "secret-tool store reads the value on stdin"
 
   export HOME=$TMPDIR/dot-home USER=alex DOTFILES_FLAKE=$TMPDIR/flake
   generation=$TMPDIR/generation
   mkdir -p "$HOME" "$DOTFILES_FLAKE" "$generation/home-files" "$TMPDIR/dot-bin"
   touch "$DOTFILES_FLAKE/flake.nix" "$generation/activate"
-  printf '#!/bin/sh\necho "LIVE $*"\necho "  tailscale/work/authkey  missing  (tailscale)"\nexit 1\n' > "$TMPDIR/live-audit"
+  printf '#!/bin/sh\necho "LIVE $*"\necho "  github/packages-token  missing  (npm)"\nexit 1\n' > "$TMPDIR/live-audit"
   printf '#!/bin/sh\necho "UNCHECKED $*"\n' > "$TMPDIR/unchecked-audit"
   cp "$TMPDIR/live-audit" "$generation/dotfiles-secrets"
   cat > "$TMPDIR/dot-bin/nix" <<EOF
@@ -389,7 +387,7 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
 
   said=$(DOTFILES_MACHINE=box dot plan) && status=0 || status=$?
   exits 0 "an audit that fails does not make plan fail"
-  sed -n '/^Secrets$/,/^$/p' <<< "$said" | grep -qx '    tailscale/work/authkey  missing  (tailscale)' \
+  sed -n '/^Secrets$/,/^$/p' <<< "$said" | grep -qx '    github/packages-token  missing  (npm)' \
     || fail "plan shows the audit, indented, in its Secrets section"
   sed -n '/^Secrets$/,/^$/p' <<< "$said" | grep -qx '  LIVE --timeout 5' || fail "plan gives the provider 5 seconds"
 
