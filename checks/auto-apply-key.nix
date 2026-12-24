@@ -29,7 +29,7 @@ pkgs.runCommand "check-auto-apply-key" { nativeBuildInputs = [ fakeInfisical fak
   mkdir -p $FAKE $HOME $STATE_DIRECTORY
   apply() {
     status=0
-    ${pkgs.runtimeShell} -o errexit -o nounset -o pipefail ${../modules/nixos/auto-apply/apply.sh} > $FAKE/said 2>&1 || status=$?
+    ${pkgs.runtimeShell} "$@" -o errexit -o nounset -o pipefail ${../modules/nixos/auto-apply/apply.sh} > $FAKE/said 2>&1 || status=$?
   }
   inert() {
     apply
@@ -51,7 +51,7 @@ pkgs.runCommand "check-auto-apply-key" { nativeBuildInputs = [ fakeInfisical fak
   inert "no such secret in the folder"
 
   echo '[{"key": "OTHER", "value": "x"}, {"key": "DEPLOY_KEY", "value": "first line\nlast line"}]' > $FAKE/folder.json
-  apply
+  apply -x
   [ "$status" = 1 ] || fail "an unreachable repository exits $status"
   [ "$(cat $FAKE/key)" = "$(printf 'first line\nlast line')" ] && [ -z "$(tail -c 1 $FAKE/key)" ] || fail "the key file is not the secret with a final newline"
   [ "$(stat -c %a $HOME/deploy-key)" = 600 ] || fail "others can read the key file"

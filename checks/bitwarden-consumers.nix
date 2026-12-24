@@ -9,6 +9,8 @@ let
   project = config.home.file.".config/bitwarden/project.json".source;
   exec = config.home.file.".local/bin/bitwarden-exec".source;
   sync = config.dotfiles.sessionSource;
+  provider = config.dotfiles.credentialProvider;
+  inherit (import ../solutions/secrets/runtime/_bitwarden.nix { inherit lib pkgs machine; }) list;
   env = lib.escapeShellArg machine.private.bitwarden.envProject;
   secrets = lib.escapeShellArg machine.private.bitwarden.secretsProject;
 in
@@ -204,6 +206,15 @@ pkgs.runCommand "check-bitwarden-consumers" { } ''
   ! grep -q -e '^BWS_ACCESS_TOKEN=' -e "$token" "$log/env" 2>/dev/null || fail "bitwarden-exec never hands the token to the command"
   grep -qx 'PATH=.*' "$log/env" && ! grep -qx 'PATH=/fixture' "$log/env" || fail "bitwarden-exec never takes PATH from Bitwarden"
   served "bitwarden-exec"
+
+  traced() {
+    run 10 with ${pkgs.bash}/bin/bash -c '"$@" 2>&1 > /dev/null' traced ${pkgs.bash}/bin/bash -x "$@"
+    [ "$status" = 0 ] || fail "$(basename "$1") under bash -x still works, not exit $status"
+    private "$(basename "$1") under bash -x"
+  }
+  traced ${list} ${secrets}
+  traced ${provider.get} tailscale/work/authkey
+  traced ${provider.has} tailscale/work/authkey
 
   for mode in "without yes ok:the bws CLI is not installed" "with no ok:not logged in to Bitwarden Secrets Manager" \
       "with empty ok:sets no BWS_ACCESS_TOKEN" "with yes offline:could not list the Bitwarden project"; do

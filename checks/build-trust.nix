@@ -87,6 +87,10 @@ pkgs.runCommand "check-build-trust" { nativeBuildInputs = [ pkgs.nix ]; } ''
   grep -qF "must be mode 0600 and owned by root. sudo chown root:root and sudo chmod 600 it" <<< "$result" || fail "a key others can read is named, with the commands that fix it" "$result"
   chmod 600 $key
 
+  result=$(DOTFILES_ROOT_PREFIX=$TMPDIR/bh ${pkgs.runtimeShell} -x -euo pipefail ${pkgs.writeText "root-step-build-trust" (stepOf builder).script} 2>&1) || true
+  grep -qF "is not the key whose public half" <<< "$result" || fail "the build trust step under bash -x reads the key" "$result"
+  ! grep -qF "$(cut -d: -f2 $key)" <<< "$result" || fail "the build trust step under bash -x traces no secret key"
+
   before=$(restarts)
   result=$(apply $TMPDIR/bh $buildHost) || fail "a build host with its key applies" "$result"
   ! grep -qF "$(cut -d: -f2 $key)" <<< "$result" || fail "the root program never prints the secret key"
