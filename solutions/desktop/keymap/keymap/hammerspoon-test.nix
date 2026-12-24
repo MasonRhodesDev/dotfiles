@@ -65,17 +65,18 @@ pkgs.runCommand "keymap-start" { nativeBuildInputs = [ pkgs.quickjs ]; } ''
   EOF
   cat > $FAKE/app/Contents/Frameworks/hs/hs <<'EOF'
   #!/bin/sh
+  [ "$1" = -a ] || { echo alert >> $FAKE/did; exit 69; }
   [ ! -e $FAKE/silent ] || exit 69
   [ ! -e $FAKE/reloading ] || echo crash >> $FAKE/did
-  case "$2" in
-    *'doAfter(1, hs.reload)'*) echo reload >> $FAKE/did; touch $FAKE/reloading; [ ! -e $FAKE/breaks ] || rm -f $FAKE/on ;;
+  case "$3" in
+    *'doAfter(1, hs.reload)'*) [ ! -e $FAKE/loses-request ] || exit 69; echo reloading; echo reload >> $FAKE/did; touch $FAKE/reloading; [ ! -e $FAKE/breaks ] || rm -f $FAKE/on ;;
     *version*) cat $FAKE/version ;;
     *isEnabled*) if [ -e $FAKE/on ]; then echo on; else echo off; fi ;;
   esac
   EOF
   chmod +x $FAKE/bin/* $FAKE/app/Contents/Frameworks/hs/hs
 
-  running() { rm -f $FAKE/{did,reloading,silent,breaks,waits,logged-out}; echo 10 > $FAKE/pid; echo 10 > $FAKE/copies; echo 2 > $FAKE/version; touch $FAKE/on; }
+  running() { rm -f $FAKE/{did,reloading,silent,loses-request,breaks,waits,logged-out}; echo 10 > $FAKE/pid; echo 10 > $FAKE/copies; echo 2 > $FAKE/version; touch $FAKE/on; }
   control() { env PATH="$FAKE/bin:$PATH" HAMMERSPOON_APP=$FAKE/app bash ${./hammerspoon-control.sh} "$@" 2>&1; }
   expect() {
     said=$(control reload) || fail "$1: the switch goes on" "$said"
@@ -87,6 +88,7 @@ pkgs.runCommand "keymap-start" { nativeBuildInputs = [ pkgs.quickjs ]; } ''
   running; echo 1 > $FAKE/version; expect "a new version is installed" "restart"
   running; printf '10\n11\n' > $FAKE/copies; expect "a second copy runs" "restart"
   running; touch $FAKE/breaks; expect "the reload leaves the shortcuts off" "reload restart"
+  running; touch $FAKE/loses-request; expect "the reload request is lost" "restart"
   running; rm $FAKE/copies; expect "Hammerspoon does not run" "restart"
   running; touch $FAKE/logged-out; rm $FAKE/copies; expect "nobody is logged in" ""
 

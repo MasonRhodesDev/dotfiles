@@ -29,11 +29,11 @@
       };
     };
 
-  darwin.system = {
+  darwin.system = { pkgs, ... }: {
     dotfiles.permissions.hammerspoon-screen-recording = {
       what = "Screen & System Audio Recording for Hammerspoon";
       pane = "screen-recording";
-      check = "/Applications/Hammerspoon.app/Contents/Frameworks/hs/hs -q -c 'return hs.screenRecordingState(false)' </dev/null | grep -qx true";
+      check = "${pkgs.coreutils}/bin/timeout 5 /Applications/Hammerspoon.app/Contents/Frameworks/hs/hs -a -q -c 'return hs.screenRecordingState(false)' </dev/null | grep -qx true";
     };
   };
 
@@ -43,6 +43,31 @@
       python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))" ${inputs.hyprhands}/macos/machands
       touch $out
     '';
+
+    machands-grant =
+      let
+        grant = ((import ./default.nix).darwin.system { inherit pkgs; }).dotfiles.permissions.hammerspoon-screen-recording.check;
+      in
+      pkgs.runCommand "machands-grant" { } ''
+        cat > hs <<'EOF'
+        #!/bin/sh
+        case "$(cat state) $*" in
+          "running "*) echo true ;;
+          "stopped -a "*) exit 75 ;;
+          *) exec sleep 600 ;;
+        esac
+        EOF
+        chmod +x hs
+        cat > grant <<'EOF'
+        ${builtins.replaceStrings [ "/Applications/Hammerspoon.app/Contents/Frameworks/hs/hs" ] [ "./hs" ] grant}
+        EOF
+        asked() { echo "$1" > state; status=0; timeout 20 bash grant || status=$?; echo "$status"; }
+        [ "$(asked running)" = 0 ] || { echo "FAIL the grant is found while Hammerspoon runs"; exit 1; }
+        for state in stopped stuck; do
+          [ "$(asked $state)" = 1 ] || { echo "FAIL with Hammerspoon $state, the grant is reported as missing without a wait"; exit 1; }
+        done
+        touch $out
+      '';
   };
 
 }

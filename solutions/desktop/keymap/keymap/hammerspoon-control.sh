@@ -1,7 +1,7 @@
 label=org.nix-community.home.hammerspoon
 session=gui/$(id -u)
 
-ask() { timeout 5 "$HAMMERSPOON_APP/Contents/Frameworks/hs/hs" -c "$1" < /dev/null 2> /dev/null | tail -n 1; }
+ask() { timeout 5 "$HAMMERSPOON_APP/Contents/Frameworks/hs/hs" -a -c "$1" < /dev/null 2> /dev/null | tail -n 1; }
 
 agent_pid() { launchctl print "$session/$label" 2> /dev/null | sed -n 's/^	pid = //p'; }
 
@@ -35,9 +35,10 @@ within() {
 
 reload() {
   if within 5 can_reload; then
-    ask 'Reloading = hs.timer.doAfter(1, hs.reload)' > /dev/null || true
-    sleep 3
-    if within 15 shortcuts_on; then return 0; fi
+    if [ "$(ask 'Reloading = hs.timer.doAfter(1, hs.reload) return "reloading"')" = reloading ]; then
+      sleep 3
+      if within 15 shortcuts_on; then return 0; fi
+    fi
     echo "Hammerspoon did not come back from a reload. Restarting it."
   fi
   pkill -x Hammerspoon || true
@@ -49,7 +50,7 @@ launchctl print "$session" > /dev/null 2>&1 || exit 0
 
 case $1 in
   reload) reload ;;
-  check) shortcuts_on ;;
+  check) within 5 shortcuts_on ;;
 esac || {
   echo "The keyboard shortcuts are off, because Hammerspoon is not running the keymap." >&2
   echo "If the end of ~/Library/Logs/hammerspoon.log says it waits for Cmd and Opt, touch the trackpad or tap both keys. It then starts by itself." >&2

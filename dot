@@ -669,10 +669,10 @@ switch_darwin() {
   set_aside_etc "$system"
   sudo nix-env --profile /nix/var/nix/profiles/system --set "$system"
   sudo "$system/activate"
+  if [ -x "$checks" ]; then "$checks" || die "the switch is applied, but something it should have left running is not."; fi
   if [ -x "$permissions" ]; then
     if [ -t 0 ]; then "$permissions" --open || true; else "$permissions" || true; fi
   fi
-  if [ -x "$checks" ]; then "$checks" || die "the switch is applied, but something it should have left running is not."; fi
 }
 
 case $command in
