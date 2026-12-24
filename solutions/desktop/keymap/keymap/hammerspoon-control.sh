@@ -35,7 +35,8 @@ within() {
 
 reload() {
   if within 5 can_reload; then
-    ask 'Reloading = hs.timer.doAfter(0, hs.reload)' > /dev/null || true
+    ask 'Reloading = hs.timer.doAfter(1, hs.reload)' > /dev/null || true
+    sleep 3
     if within 15 shortcuts_on; then return 0; fi
     echo "Hammerspoon did not come back from a reload. Restarting it."
   fi

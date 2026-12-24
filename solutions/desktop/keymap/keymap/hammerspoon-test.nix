@@ -57,7 +57,7 @@ pkgs.runCommand "keymap-start" { nativeBuildInputs = [ pkgs.quickjs ]; } ''
   printf '#!/bin/sh\n[ -s $FAKE/copies ] && cat $FAKE/copies\n' > $FAKE/bin/pgrep
   printf '#!/bin/sh\nrm -f $FAKE/copies $FAKE/on\n' > $FAKE/bin/pkill
   printf '#!/bin/sh\necho 2\n' > $FAKE/bin/PlistBuddy
-  printf '#!/bin/sh\n' > $FAKE/bin/sleep
+  printf '#!/bin/sh\n[ "$1" != 3 ] || rm -f $FAKE/reloading\n' > $FAKE/bin/sleep
   cat > $FAKE/bin/date <<'EOF'
   #!/bin/sh
   now=$(($(cat $FAKE/now 2> /dev/null || echo 0) + 1))
@@ -66,15 +66,16 @@ pkgs.runCommand "keymap-start" { nativeBuildInputs = [ pkgs.quickjs ]; } ''
   cat > $FAKE/app/Contents/Frameworks/hs/hs <<'EOF'
   #!/bin/sh
   [ ! -e $FAKE/silent ] || exit 69
+  [ ! -e $FAKE/reloading ] || echo crash >> $FAKE/did
   case "$2" in
-    *hs.reload*) echo reload >> $FAKE/did; [ ! -e $FAKE/breaks ] || rm -f $FAKE/on ;;
+    *'doAfter(1, hs.reload)'*) echo reload >> $FAKE/did; touch $FAKE/reloading; [ ! -e $FAKE/breaks ] || rm -f $FAKE/on ;;
     *version*) cat $FAKE/version ;;
     *isEnabled*) if [ -e $FAKE/on ]; then echo on; else echo off; fi ;;
   esac
   EOF
   chmod +x $FAKE/bin/* $FAKE/app/Contents/Frameworks/hs/hs
 
-  running() { rm -f $FAKE/{did,silent,breaks,waits,logged-out}; echo 10 > $FAKE/pid; echo 10 > $FAKE/copies; echo 2 > $FAKE/version; touch $FAKE/on; }
+  running() { rm -f $FAKE/{did,reloading,silent,breaks,waits,logged-out}; echo 10 > $FAKE/pid; echo 10 > $FAKE/copies; echo 2 > $FAKE/version; touch $FAKE/on; }
   control() { env PATH="$FAKE/bin:$PATH" HAMMERSPOON_APP=$FAKE/app bash ${./hammerspoon-control.sh} "$@" 2>&1; }
   expect() {
     said=$(control reload) || fail "$1: the switch goes on" "$said"
