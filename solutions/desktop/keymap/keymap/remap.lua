@@ -26,6 +26,13 @@ function M.new(config)
 
   local held = {}
 
+  local function begin(rule, key)
+    held[key] = { release = rule.release, press = rule.press }
+    if rule.press then return "press", rule.press end
+    if rule.call then return "call", rule.call end
+    return "run", rule.run, rule.release and key
+  end
+
   local engine = {}
   function engine.read(_, raw)
     if raw.type == "systemDefined" then
@@ -44,6 +51,7 @@ function M.new(config)
       held[event.key] = nil
       if was == nil then return "pass" end
       if was.flags then return "rewrite", was.flags end
+      if was.press then return "press", was.press end
       if was.release then return "run", was.release, event.key end
       return "swallow"
     end
@@ -56,21 +64,19 @@ function M.new(config)
     local apple = fn[chord(event.key, event.ctrl, event.alt, event.shift, event.leftCmd or event.rightCmd)]
     if apple then
       if event.repeated then return "swallow" end
-      held[event.key] = { release = apple.release }
-      return "run", apple.run, apple.release and event.key
+      return begin(apple, event.key)
     end
 
     if event.leftCmd and not event.rightCmd then
       local rule = super[chord(event.key, event.ctrl, event.alt, event.shift)]
       if rule then
         if event.repeated then return "swallow" end
-        held[event.key] = {}
-        return "run", rule.run
+        return begin(rule, event.key)
       end
       return "pass"
     end
 
-    if event.ctrl and not event.alt and not event.leftCmd and not event.rightCmd
+    if event.ctrl and not event.fn and not event.alt and not event.leftCmd and not event.rightCmd
         and not event.repeated and letters[event.key] and not terminals[event.app or ""] then
       local flags = { cmd = true, shift = event.shift or nil }
       held[event.key] = { flags = flags }

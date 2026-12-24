@@ -38,14 +38,16 @@ for _, case in ipairs(cases.super) do
     for k, v in pairs(fields) do event[k] = v end
     return event
   end
+  local letGo, letGoArg = "swallow", nil
+  if case.what == "press" then letGo, letGoArg = "press", case.arg end
   local engine = remap.new(config)
-  expect(case.name .. ": left Cmd chord", engine, with({ leftCmd = true }), "run", case.arg)
+  expect(case.name .. ": left Cmd chord", engine, with({ leftCmd = true }), case.what, case.arg)
   expect(case.name .. ": its repeat does nothing", engine, with({ leftCmd = true, repeated = true }), "swallow")
-  expect(case.name .. ": its key-up is swallowed, Cmd already released", engine, with({ down = false }), "swallow")
+  expect(case.name .. ": the app never sees the key let go, Cmd already released", engine, with({ down = false }), letGo, letGoArg)
   expect(case.name .. ": the next key-up passes", engine, with({ down = false }), "pass")
 
   engine = remap.new(config)
-  expect(case.name .. ": in a terminal too", engine, with({ leftCmd = true, app = "net.kovidgoyal.kitty" }), "run", case.arg)
+  expect(case.name .. ": in a terminal too", engine, with({ leftCmd = true, app = "net.kovidgoyal.kitty" }), case.what, case.arg)
   engine = remap.new(config)
   expect(case.name .. ": right Cmd is a plain Cmd", engine, with({ rightCmd = true }), "pass")
   engine = remap.new(config)
@@ -54,8 +56,8 @@ for _, case in ipairs(cases.super) do
   expect(case.name .. ": key held, then Cmd: the repeat does nothing", engine, with({ leftCmd = true, repeated = true }), "swallow")
   expect(case.name .. ": and the app still gets its key-up", engine, with({ down = false }), "pass")
   engine = remap.new(config)
-  expect(case.name .. ": press", engine, with({ leftCmd = true }), "run", case.arg)
-  expect(case.name .. ": pressed again after a lost key-up, it acts again", engine, with({ leftCmd = true }), "run", case.arg)
+  expect(case.name .. ": press", engine, with({ leftCmd = true }), case.what, case.arg)
+  expect(case.name .. ": pressed again after a lost key-up, it acts again", engine, with({ leftCmd = true }), case.what, case.arg)
   expect(case.name .. ": a lost key-up does not eat the next plain press", (function() local e = remap.new(config); e:decide(with({ leftCmd = true })); return e end)(), with({}), "pass")
 end
 
@@ -75,11 +77,18 @@ engine = remap.new(config)
 expect("C held, then Ctrl: the repeat stays a C", engine, press({ key = "c", ctrl = true, repeated = true }), "pass")
 expect("and its key-up passes", engine, press({ key = "c", down = false }), "pass")
 expect("Ctrl+C with no app known is rewritten", remap.new(config), press({ key = "c", ctrl = true, app = false }), "rewrite", { cmd = true })
+expect("Fn+Ctrl+F stays the Mac's own chord", remap.new(config), press({ key = "f", ctrl = true, fn = true }), "pass")
 expect("Ctrl+Opt+C is left alone", remap.new(config), press({ key = "c", ctrl = true, alt = true }), "pass")
 expect("Ctrl+Cmd+Q is left alone (right Cmd)", remap.new(config), press({ key = "q", ctrl = true, rightCmd = true }), "pass")
 expect("Ctrl+1 is left alone", remap.new(config), press({ key = "1", ctrl = true }), "pass")
 expect("Ctrl+Tab is left alone", remap.new(config), press({ key = "tab", ctrl = true }), "pass")
 expect("left Cmd+W has no bind and stays Cmd+W", remap.new(config), press({ key = "w", leftCmd = true }), "pass")
+for _, key in ipairs({ "v", "j", "s", "0", "p", "n" }) do
+  expect("left Cmd+" .. key .. " reaches the app", remap.new(config), press({ key = key, leftCmd = true }), "pass")
+end
+for n = 0, 9 do
+  expect("left Cmd+Shift+" .. n .. " is left to the Mac", remap.new(config), press({ key = tostring(n), leftCmd = true, shift = true }), "pass")
+end
 expect("left Cmd+Tab stays the app switcher", remap.new(config), press({ key = "tab", leftCmd = true }), "pass")
 expect("a plain key passes", remap.new(config), press({ key = "a" }), "pass")
 
@@ -122,19 +131,20 @@ assert(#cases.fn > 0 and #cases.fn == #config.fn, "one Apple key rule per Apple 
 for _, case in ipairs(cases.fn) do
   local function on(over) return apple(case.key, case, over) end
   local engine = remap.new(config)
-  expect(case.name .. ": pressed", engine, on(), "run", case.arg)
+  expect(case.name .. ": pressed", engine, on(), case.what, case.arg)
   expect(case.name .. ": its repeat does nothing", engine, on({ repeated = true }), "swallow")
   if case.release then
     expect(case.name .. ": its key-up runs the release command", engine, on({ down = false }), "run", case.release)
   else
-    expect(case.name .. ": its key-up is swallowed", engine, on({ down = false }), "swallow")
+    local letGo = case.what == "press" and "press" or "swallow"
+    expect(case.name .. ": the app never sees the key let go", engine, on({ down = false }), letGo, case.what == "press" and case.arg or nil)
   end
   expect(case.name .. ": the next key-up passes", engine, on({ down = false }), "pass")
-  expect(case.name .. ": pressed again, it acts again", engine, on(), "run", case.arg)
-  expect(case.name .. ": pressed again after a lost key-up, it acts again", engine, on(), "run", case.arg)
+  expect(case.name .. ": pressed again, it acts again", engine, on(), case.what, case.arg)
+  expect(case.name .. ": pressed again after a lost key-up, it acts again", engine, on(), case.what, case.arg)
   if case.release then
     engine = remap.new(config)
-    expect(case.name .. ": held", engine, on(), "run", case.arg)
+    expect(case.name .. ": held", engine, on(), case.what, case.arg)
     expect(case.name .. ": its repeats do nothing", engine, on({ repeated = true }), "swallow")
     expect(case.name .. ": its repeats do nothing, however long", engine, on({ repeated = true }), "swallow")
     expect(case.name .. ": the modifiers let go before the key, it still releases", engine,
@@ -142,9 +152,9 @@ for _, case in ipairs(cases.fn) do
   end
   engine = remap.new(config)
   expect(case.name .. ": key held, then the modifiers: the repeat does nothing", engine, on({ repeated = true }), "swallow")
-  expect(case.name .. ": in a terminal too", remap.new(config), on({ app = "net.kovidgoyal.kitty" }), "run", case.arg)
+  expect(case.name .. ": in a terminal too", remap.new(config), on({ app = "net.kovidgoyal.kitty" }), case.what, case.arg)
   if case.cmd then
-    expect(case.name .. ": with right Cmd too", remap.new(config), on({ leftCmd = false, rightCmd = true }), "run", case.arg)
+    expect(case.name .. ": with right Cmd too", remap.new(config), on({ leftCmd = false, rightCmd = true }), case.what, case.arg)
     expect(case.name .. ": without Cmd it stays the Mac's key", remap.new(config), on({ leftCmd = false }), "pass")
   else
     expect(case.name .. ": with Cmd it stays the Mac's key", remap.new(config), on({ leftCmd = true }), "pass")
@@ -232,4 +242,12 @@ if caps.HIDKeyboardModifierMappingSrc ~= 0x700000039 or caps.HIDKeyboardModifier
 end
 
 if failed > 0 then os.exit(1) end
+
+local actions = dofile(dir .. "/actions.lua").new(dofile(dir .. "/windows.lua"))
+for _, list in ipairs({ cases.super, cases.fn }) do
+  for _, case in ipairs(list) do
+    if case.what == "call" then assert(actions[case.arg[1]], case.name .. " calls " .. case.arg[1] .. ", which actions.lua does not have") end
+  end
+end
+
 print(string.format("remap: %d Super binds, %d Apple key binds, the Apple keys left to macOS, Caps Lock as Shift and the Ctrl rules behave", #cases.super, #cases.fn))

@@ -6,6 +6,11 @@ if not handsFound and not tostring(hands):find("not found") then print("machands
 local config = hs.json.read(hs.configdir .. "/keymap.json")
 local remap = dofile(hs.configdir .. "/remap.lua")
 local engine = remap.new(config)
+local windows = dofile(hs.configdir .. "/windows.lua")
+local actionsModule = dofile(hs.configdir .. "/actions.lua")
+local actions = actionsModule.new(windows)
+hs.window.animationDuration = 0
+hs.window.timeout(1)
 
 local types, props = hs.eventtap.event.types, hs.eventtap.event.properties
 local LEFT_CMD, RIGHT_CMD = 0x08, 0x10
@@ -33,9 +38,27 @@ local run = remap.runner(function(argv, done)
   end
 end)
 
+local calls = {}
+local function call(what)
+  local timer
+  timer = hs.timer.doAfter(0, function()
+    calls[timer] = nil
+    actions[what[1]](table.unpack(what, 2))
+  end)
+  calls[timer] = true
+end
 
-Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined }, function(event)
-  if Machands and Machands.ours(event) then return false end
+local function fromMachands(event) return Machands and Machands.ours(event) or false end
+local held = { left = false, right = false }
+Drag = dofile(hs.configdir .. "/drag.lua").new(windows, actionsModule, held, fromMachands)
+
+Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined, types.flagsChanged }, function(event)
+  if fromMachands(event) then return false end
+  if event:getType() == types.flagsChanged then
+    local flags = event:rawFlags()
+    held.left, held.right = flags & LEFT_CMD ~= 0, flags & RIGHT_CMD ~= 0
+    return false
+  end
   local raw
   if event:getType() == types.systemDefined then
     local system = event:systemKey()
@@ -57,10 +80,17 @@ Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined }, funct
   read.ctrl = flags.ctrl or false
   read.alt = flags.alt or false
   read.shift = flags.shift or false
+  read.fn = flags.fn or false
   read.app = front
   local what, arg, lane = engine:decide(read)
   if what == "pass" then return false end
   if what == "rewrite" then event:setFlags(arg) return false end
+  if what == "press" then
+    event:setKeyCode(hs.keycodes.map[arg.key])
+    event:rawFlags(arg.flags)
+    return false
+  end
+  if what == "call" then call(arg) end
   if what == "run" then run(lane, arg) end
   return true
 end)
@@ -76,6 +106,7 @@ local function arm()
     file:close()
   end
   if granted and not Tap:isEnabled() then Tap:start() end
+  if granted then Drag.arm() end
 end
 
 if not hs.accessibilityState(false) then hs.accessibilityState(true) end

@@ -1,7 +1,7 @@
 {
   name = "Tiling window manager";
-  description = "Linux: Hyprland with the hypr-DE preset under uwsm, personal layer in hypr/local.lua. darwin: AeroSpace from its signed cask, started by a launchd agent and restarted by a second one when its CLI socket in /tmp disappears, driven by the keymap through Hammerspoon.";
-  platforms = [ "linux" "darwin" ];
+  description = "Hyprland with the hypr-DE preset under uwsm, personal layer in hypr/local.lua.";
+  platforms = [ "linux" ];
 
   fragments = [ "hypr/local.lua" "hypr/autostart" ];
 
@@ -70,65 +70,4 @@
   checks = { pkgs, lib, ... }: {
     window-manager-pins = import ./pins-check.nix { inherit lib pkgs; };
   };
-
-  darwin.system = { config, ... }: {
-    homebrew.taps = [ "nikitabobko/tap" ];
-    homebrew.casks = [ "nikitabobko/tap/aerospace" ];
-    dotfiles.permissions.aerospace-accessibility = {
-      what = "Accessibility for AeroSpace";
-      pane = "accessibility";
-      check = "${config.homebrew.prefix}/bin/aerospace list-modes --current";
-    };
-  };
-
-  darwin.home = { config, lib, osConfig, ... }:
-    let aerospace = "${osConfig.homebrew.prefix}/bin/aerospace"; in
-    {
-      programs.aerospace = {
-        enable = true;
-        package = null;
-        launchd.enable = false;
-        settings = {
-          config-version = 2;
-          enable-normalization-flatten-containers = true;
-          enable-normalization-opposite-orientation-for-nested-containers = true;
-          default-root-container-layout = "tiles";
-          gaps = {
-            inner = { horizontal = 10; vertical = 10; };
-            outer = { left = 5; right = 5; top = lib.mkDefault 5; bottom = 5; };
-          };
-          exec = {
-            inherit-env-vars = true;
-            env-vars.PATH = "${osConfig.homebrew.prefix}/bin:${config.home.profileDirectory}/bin:\${PATH}";
-          };
-        };
-      };
-
-      dotfiles.services.aerospace-wm = {
-        description = "AeroSpace tiling window manager";
-        command = [ "/Applications/AeroSpace.app/Contents/MacOS/AeroSpace" ];
-        restart = "always";
-        launchd.ProcessType = "Interactive";
-      };
-
-      launchd.agents.aerospace-socket = {
-        enable = true;
-        config = {
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''sock="/tmp/bobko.aerospace-$(/usr/bin/id -un).sock"; [ -S "$sock" ] || ! /usr/bin/pgrep -xq AeroSpace || { sleep 10; [ -S "$sock" ] || ! /usr/bin/pgrep -xq AeroSpace || /bin/launchctl kickstart -k "gui/$(/usr/bin/id -u)/org.nix-community.home.aerospace-wm"; }''
-          ];
-          StartInterval = 15;
-          RunAtLoad = true;
-          ProcessType = "Background";
-        };
-      };
-
-      home.activation.aerospaceReload = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-        if [[ ! -v DRY_RUN ]] && ${aerospace} list-modes --current >/dev/null 2>&1; then
-          ${aerospace} reload-config
-        fi
-      '';
-    };
 }
