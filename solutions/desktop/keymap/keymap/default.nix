@@ -5,8 +5,9 @@
   requires = [ "window-manager@linux" "macos-defaults@darwin" ];
   fragments = [ "keymap/mac" ];
 
-  darwin.home = { config, lib, osConfig, ... }:
+  darwin.home = { config, lib, pkgs, osConfig, ... }:
     let
+      hammerspoon = import ./hammerspoon.nix { inherit lib pkgs; };
       generated = import ./generate.nix {
         inherit lib;
         contributed = config.dotfiles.fragments."keymap/mac" or "";
@@ -29,28 +30,24 @@
 
       dotfiles.services.hammerspoon = {
         description = "Hammerspoon, the keymap's key remapper";
-        command = [ "/Applications/Hammerspoon.app/Contents/MacOS/Hammerspoon" ];
+        inherit (hammerspoon) command environment;
         restart = "always";
         launchd.ProcessType = "Interactive";
       };
 
       home.activation.hammerspoonReload = lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
-        run /usr/bin/pkill -x Hammerspoon || true
-        run /bin/launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.hammerspoon" 2>/dev/null || true
+        run ${hammerspoon.reload} || true
       '';
 
       xdg.configFile."keymap/cheatsheet.md".text = generated.cheatsheet;
     };
 
-  darwin.system = {
+  darwin.system = { lib, pkgs, ... }: let hammerspoon = import ./hammerspoon.nix { inherit lib pkgs; }; in {
     homebrew.casks = [ "hammerspoon" ];
 
-    system.defaults.CustomUserPreferences."org.hammerspoon.Hammerspoon" = {
-      MJShowDockIconKey = false;
-      MJShowMenuIconKey = false;
-      HSUploadCrashData = false;
-      SUEnableAutomaticChecks = false;
-    };
+    system.defaults.CustomUserPreferences."org.hammerspoon.Hammerspoon" = hammerspoon.preferences;
+
+    dotfiles.switchChecks.hammerspoon = hammerspoon.check;
 
     dotfiles.permissions.hammerspoon-accessibility = {
       what = "Accessibility for Hammerspoon";
@@ -94,6 +91,8 @@
         lua ${./drag-test.lua} run | tee -a $out
         luac -p ${./init.lua}
       '';
+
+    keymap-start = import ./hammerspoon-test.nix { inherit lib pkgs; };
 
     keymap-hotkeys =
       let

@@ -665,13 +665,14 @@ set_aside_etc() {
 }
 
 switch_darwin() {
-  local system=$1 permissions=$1/sw/bin/dotfiles-permissions
+  local system=$1 permissions=$1/sw/bin/dotfiles-permissions checks=$1/sw/bin/dotfiles-switch-check
   set_aside_etc "$system"
   sudo nix-env --profile /nix/var/nix/profiles/system --set "$system"
   sudo "$system/activate"
   if [ -x "$permissions" ]; then
     if [ -t 0 ]; then "$permissions" --open || true; else "$permissions" || true; fi
   fi
+  if [ -x "$checks" ]; then "$checks" || die "the switch is applied, but something it should have left running is not."; fi
 }
 
 case $command in

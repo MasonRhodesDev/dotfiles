@@ -621,6 +621,21 @@ pkgs.runCommand "check-dot-switch" { } ''
 
   fresh
   touch $FAKE/darwin
+  mkdir -p $generation/sw/bin
+  printf '#!/bin/sh\nexec "$@"\n' > $FAKE/bin/sudo
+  printf '#!/bin/sh\n[ ! -e $FAKE/left-off ] || { echo "a service is off" >&2; exit 1; }\n' > $generation/sw/bin/dotfiles-switch-check
+  mv $FAKE/bin/nix-env $FAKE/nix-env
+  printf '#!/bin/sh\n' > $FAKE/bin/nix-env
+  chmod +x $FAKE/bin/sudo $FAKE/bin/nix-env $generation/sw/bin/dotfiles-switch-check
+  result=$(hosted --build-host builder.example.invalid switch) || fail "a darwin switch whose checks pass goes through" "$result"
+  touch $FAKE/left-off
+  if result=$(hosted --build-host builder.example.invalid switch); then fail "a darwin switch whose check fails does not report success" "$result"; fi
+  grep -qF "a service is off" <<< "$result" || fail "a darwin switch says which check failed" "$result"
+  rm -r $generation/sw $FAKE/bin/sudo
+  mv $FAKE/nix-env $FAKE/bin/nix-env
+
+  fresh
+  touch $FAKE/darwin
   result=$(hosted --build-host builder.example.invalid build) || fail "a darwin build through a build host goes through" "$result"
   [ "$result" = "$FAKE/generation" ] || fail "a darwin build through a build host gives the generation built here" "$result"
   [ "$(cat $FAKE/derivations 2>&1)" = "$FAKE/box.drv" ] || fail "a darwin target copies the derivations the build host evaluated" "$(local_calls)"
