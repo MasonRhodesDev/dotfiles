@@ -32,6 +32,7 @@
       '';
 
       dotfiles.credentialProvider.get = pkgs.writeShellScript "bitwarden-secret" ''
+        set +x
         name=$1
         project=${lib.escapeShellArg bitwarden.secretsProject}
         fail() { echo "$*" >&2; exit 3; }

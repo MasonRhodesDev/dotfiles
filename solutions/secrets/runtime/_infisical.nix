@@ -22,6 +22,7 @@ in
 
   login = pkgs.writeScript "infisical-login" ''
     #!${pkgs.runtimeShell} -p
+    set +x
     credentials=$HOME/.config/infisical/machine.env
     fail() { echo "$*" >&2; exit 3; }
 
