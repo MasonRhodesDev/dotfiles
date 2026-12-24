@@ -25,7 +25,7 @@
     };
 
     hyprhands = {
-      url = "github:MasonRhodesDev/hyprhands/macos-hands";
+      url = "github:MasonRhodesDev/hyprhands/overlay";
       flake = false;
     };
   };
