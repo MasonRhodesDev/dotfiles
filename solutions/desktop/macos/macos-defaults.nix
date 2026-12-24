@@ -1,6 +1,7 @@
 let
   desktops = import ../keymap/keymap/desktops.nix;
   disabledHotkeys = [
+    { id = 21; name = "kCGSHotKeyInvertScreen"; chord = "Ctrl+Opt+Cmd+8"; why = "Invert colors; the keymap sends this chord to go to desktop 8"; }
     { id = 32; name = "kCGSHotKeyExposeAllWindows"; chord = "Ctrl+Up"; why = "Mission Control; terminals and editors use Ctrl+Up"; }
     { id = 33; name = "kCGSHotKeyExposeApplicationWindows"; chord = "Ctrl+Down"; why = "App windows; terminals and editors use Ctrl+Down"; }
     { id = 60; name = "kCGSHotKeySelectPreviousInputSource"; chord = "Ctrl+Space"; why = "one layout; terminals and editors use Ctrl+Space"; }
@@ -24,7 +25,7 @@ in
 {
   name = "macOS defaults";
   description = ''
-    nix-darwin system.defaults for a keyboard-driven desktop: fast key repeat, no press-and-hold, Dock autohide, reduced motion, Ctrl+Cmd+drag moves windows, one Space across displays, and the system hotkeys that would take Linux-style chords turned off. Spotlight has Cmd+Space, and Ctrl+Opt+Cmd+1 to 9 go to a desktop, which is what the keymap's left Cmd+1 to 9 send.
+    nix-darwin system.defaults for a keyboard-driven desktop: fast key repeat, no press-and-hold, Dock autohide, reduced motion, Ctrl+Cmd+drag moves windows, one Space across displays, and the system hotkeys that would take Linux-style chords turned off. Invert colors has no shortcut, because its default is the one that goes to desktop 8. Spotlight has Cmd+Space, and Ctrl+Opt+Cmd+1 to 9 go to a desktop, which is what the keymap's left Cmd+1 to 9 send.
     `bootstrap` sets up a fresh Mac. Reduce motion needs Full Disk Access for the terminal that runs the switch, and is skipped with a warning without it. One Space across displays takes effect at the next login.'';
   platforms = [ "darwin" ];
 
