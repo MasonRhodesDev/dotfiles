@@ -41,6 +41,14 @@ let
     [ "$missing" = 0 ] && echo "dotfiles-permissions: every declared grant is in place"
     exit "$missing"
   '';
+  switchCheckTool = pkgs: pkgs.writeShellScriptBin "dotfiles-switch-check" ''
+    failed=0
+    ${lib.concatStrings (lib.mapAttrsToList (_: check: ''
+      ( ${check}
+      ) || failed=1
+    '') config.dotfiles.switchChecks)}
+    exit "$failed"
+  '';
   attributed = scope: option: nameOf:
     lib.concatMap
       (def: map (item: { what = nameOf item; inherit scope; solution = owners.${toString def.file} or null; }) def.value)
@@ -72,6 +80,12 @@ in
     });
   };
 
+  options.dotfiles.switchChecks = lib.mkOption {
+    type = lib.types.attrsOf lib.types.lines;
+    default = { };
+    description = "Shell that dot runs as the user after a switch, by name. The switch fails if one exits nonzero, so each says on stderr what is wrong.";
+  };
+
   options.dotfiles.report = lib.mkOption {
     type = lib.types.raw;
     readOnly = true;
@@ -84,7 +98,7 @@ in
       ++ map (name: { what = "launchd daemon ${name}"; scope = "root"; solution = daemonOwner name; })
         (lib.attrNames config.launchd.daemons);
 
-    environment.systemPackages = [ (permissionsTool pkgs) ];
+    environment.systemPackages = [ (permissionsTool pkgs) (switchCheckTool pkgs) ];
 
     launchd.daemons = lib.mkIf machine.traits.headless (lib.mapAttrs
       (_: job: {
