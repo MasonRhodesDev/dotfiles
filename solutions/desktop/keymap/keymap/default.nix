@@ -83,13 +83,14 @@
         cp ${./windows.lua} run/windows.lua
         cp ${./actions.lua} run/actions.lua
         cp ${./drag.lua} run/drag.lua
+        cp ${./init.lua} run/init.lua
         cp "$configPath" run/config.lua
         cp "$casesPath" run/cases.lua
         lua ${./remap-test.lua} run | tee $out
         lua ${./windows-test.lua} run | tee -a $out
         lua ${./actions-test.lua} run | tee -a $out
         lua ${./drag-test.lua} run | tee -a $out
-        luac -p ${./init.lua}
+        lua ${./init-test.lua} run | tee -a $out
       '';
 
     keymap-start = import ./hammerspoon-test.nix { inherit lib pkgs; };
