@@ -1,5 +1,6 @@
 local M = {}
 
+local closesWindow = { ["com.apple.finder"] = true, ["io.tailscale.ipn.macsys"] = true }
 local menuNames = { left = "Left", right = "Right", up = "Top", down = "Bottom" }
 
 function M.onScreen(raw)
@@ -94,7 +95,7 @@ function M.new(windows)
   function actions.quit()
     local app = hs.application.frontmostApplication()
     if not app then return end
-    if app:bundleID() ~= "com.apple.finder" then app:kill() return end
+    if not closesWindow[app:bundleID()] then app:kill() return end
     local window = app:focusedWindow()
     if window then window:close() end
   end

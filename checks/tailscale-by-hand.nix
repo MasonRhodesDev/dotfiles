@@ -101,6 +101,11 @@ pkgs.runCommand "check-tailscale-by-hand" { nativeBuildInputs = [ pkgs.jq ]; } '
   [ -n "''${TAILSCALE_BE_CLI-}''${TERMINAL-}" ] || { echo "the app opens its window" >> "$LOG/calls"; exit 0; }
   AS_ROOT=1 exec "$ROOT/tailscale" "$@"
   EOF
+  cat > "$TMPDIR/scutil" <<'EOF'
+  #!${pkgs.runtimeShell}
+  [ "$*" = "--nc status Tailscale" ] || exit 2
+  ${pkgs.coreutils}/bin/cat "$ROOT/vpn"
+  EOF
   mkdir -p "$TMPDIR/shell"
   cat > "$TMPDIR/shell/sudo" <<'EOF'
   #!${pkgs.runtimeShell}
@@ -112,13 +117,13 @@ pkgs.runCommand "check-tailscale-by-hand" { nativeBuildInputs = [ pkgs.jq ]; } '
   EOF
   cat > "$TMPDIR/shell/open" <<'EOF'
   #!${pkgs.runtimeShell}
-  [ "$*" = "-a Tailscale" ] && [ -e "$ROOT/Applications/Tailscale.app" ] && : > "$ROOT/up"
+  [ "$*" = "-a Tailscale" ] && [ -e "$ROOT/Applications/Tailscale.app" ] && : > "$ROOT/up" && echo Connected > "$ROOT/vpn"
   EOF
   cat > "$TMPDIR/shell/launchctl" <<'EOF'
   #!${pkgs.runtimeShell}
   [ "''${AS_ROOT-}" = 1 ] && [ "$*" = "kickstart system/com.tailscale.tailscaled" ] && : > "$ROOT/up"
   EOF
-  chmod +x "$fakes"/* "$TMPDIR/shell"/* "$TMPDIR/app"
+  chmod +x "$fakes"/* "$TMPDIR/shell"/* "$TMPDIR/app" "$TMPDIR/scutil"
 
   failures=0
   said=
@@ -132,7 +137,7 @@ pkgs.runCommand "check-tailscale-by-hand" { nativeBuildInputs = [ pkgs.jq ]; } '
   built ${activate "stub-gaming-desktop"} > "$TMPDIR/desktop"
   built ${activate "stub-work-laptop"} > "$TMPDIR/laptop"
   built ${activate "stub-nixos"} > "$TMPDIR/nixos"
-  below_root() { sed "s|/Applications/|$ROOT/Applications/|g; s|/run/current-system/|$ROOT/run/current-system/|g; s|/tailscale-package/|$ROOT/tailscale-package/|g; s|:/usr/|:$ROOT/usr/|g" "$1"; }
+  below_root() { sed "s|/Applications/|$ROOT/Applications/|g; s|/run/current-system/|$ROOT/run/current-system/|g; s|/tailscale-package/|$ROOT/tailscale-package/|g; s|/usr/sbin/scutil|$ROOT/usr/sbin/scutil|g; s|:/usr/|:$ROOT/usr/|g" "$1"; }
   built_mac() {
     local script
     script=$(grep -o '/nix/store/[^ ]*-tailscale-join[a-z-]*' "$1" | head -n 1)
@@ -165,6 +170,9 @@ pkgs.runCommand "check-tailscale-by-hand" { nativeBuildInputs = [ pkgs.jq ]; } '
         cp "$TMPDIR/app" "$cli"
         cp "$fakes/tailscale" "$ROOT/tailscale"
         cp "$TMPDIR/app" "$bin/tailscale"
+        mkdir -p "$ROOT/usr/sbin"
+        cp "$TMPDIR/scutil" "$ROOT/usr/sbin/scutil"
+        printf '%s\n' Connected "Extended Status <dictionary> {" "  VPN : <dictionary> {" > "$ROOT/vpn"
         down="the Tailscale app is not answering. Open it and finish its setup if it asks" start="open -a Tailscale" ;;
       daemon-step)
         lists_without_operator=1 activation_root=1 cli="sudo $ROOT/run/current-system/sw/bin/tailscale" start="sudo launchctl kickstart system/com.tailscale.tailscaled"
@@ -315,6 +323,16 @@ pkgs.runCommand "check-tailscale-by-hand" { nativeBuildInputs = [ pkgs.jq ]; } '
   tailscaled "$operator" "" '[]'
   rm -r "$ROOT/Applications"
   prints "$(printf '%s\n' "tailscale: the Tailscale app is not installed. Install it, then switch again for the next step. Run:" "  brew install --cask tailscale-app")"
+
+  for vpn in Disconnected Disconnecting Connecting "No service" ""; do
+    machine macos app-step
+    title="macos, the app answers but its VPN is ''${vpn:-unknown}"
+    tailscaled "$operator" a1 "[$(one a1 any $WANTED running)]"
+    printf '%s\n' "$vpn" "Extended Status <dictionary> {" Connected > "$ROOT/vpn"
+    prints "$(printf '%s\n' "tailscale: $down, then switch again for the next step. Run:" "  $start")"
+    [ ! -s "$LOG/calls" ] || fail "it never calls the client, which would start the VPN and then turn Tailscale off"
+    follow 2
+  done
 
   machine arch laptop
   title="no tailnet stated for the profile"

@@ -14,7 +14,7 @@ local function at(name, window, want) check(name, show(window.now) == show(want)
 
 local area = rect(0, 30, 1440, 870)
 local screen = { frame = function() return area end }
-local timers, focused, listed, elements
+local timers, focused, listed, elements, front
 
 local app = {
   findMenuItem = function() return { enabled = true } end,
@@ -37,7 +37,10 @@ end
 hs = {
   window = { focusedWindow = function() return focused end, list = function() return listed end },
   screen = { mainScreen = function() return screen end },
-  application = { applicationForPID = function(pid) return { allWindows = function() return { elements[pid] } end } end },
+  application = {
+    applicationForPID = function(pid) return { allWindows = function() return { elements[pid] } end } end,
+    frontmostApplication = function() return front end,
+  },
   timer = { doAfter = function(_, run)
     local timer = { run = run }
     function timer:stop() self.run = nil end
@@ -106,5 +109,26 @@ do
   check("focus passes over a window it cannot reach", focused == far)
 end
 
+for bundle, want in pairs({
+  ["com.apple.finder"] = "closes the window",
+  ["io.tailscale.ipn.macsys"] = "closes the window",
+  ["com.example.editor"] = "quits the app",
+}) do
+  for _, open in ipairs({ true, false }) do
+    local actions = start(nil)
+    local did = {}
+    local window = { close = function() did[#did + 1] = "closes the window" end }
+    front = {
+      bundleID = function() return bundle end,
+      kill = function() did[#did + 1] = "quits the app" end,
+      focusedWindow = function() return open and window or nil end,
+    }
+    actions.quit()
+    local got = table.concat(did, " and ")
+    local expected = (open or want == "quits the app") and want or ""
+    check("the close key in " .. bundle .. (open and " with a window" or " without a window"), got == expected, got .. ", want " .. expected)
+  end
+end
+
 if failed > 0 then os.exit(1) end
-print("actions: fill goes back for every kind of window, tiles do not undo later keys, focus finds a reachable window")
+print("actions: fill goes back for every kind of window, tiles do not undo later keys, focus finds a reachable window, the close key keeps Finder and Tailscale running")
