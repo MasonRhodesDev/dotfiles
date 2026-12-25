@@ -206,8 +206,8 @@ pkgs.runCommand "check-bitwarden-consumers" { } ''
     private "$(basename "$1") under bash -x"
   }
   traced ${list} ${secrets}
-  traced ${provider.get} tailscale/work/authkey
-  traced ${provider.has} tailscale/work/authkey
+  traced ${provider.get} github/packages-token
+  traced ${provider.has} github/packages-token
 
   for mode in "without yes ok:the bws CLI is not installed" "with no ok:not logged in to Bitwarden Secrets Manager" \
       "with empty ok:sets no BWS_ACCESS_TOKEN" "with yes offline:could not list the Bitwarden project"; do
