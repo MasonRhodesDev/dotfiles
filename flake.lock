@@ -56,11 +56,11 @@
     "hyprhands": {
       "flake": false,
       "locked": {
-        "lastModified": 1798183743,
-        "narHash": "sha256-cA4nuA5xleoxu/FN9rd0JFlX+eaIjyixONgBkHiPrSk=",
+        "lastModified": 1798187160,
+        "narHash": "sha256-P8g/QK81QxwxQIR0HAfum0gTlnqT+o3dJA6zePuw3VU=",
         "owner": "MasonRhodesDev",
         "repo": "hyprhands",
-        "rev": "116471799ef9d099402b2a6d093c316ca7529727",
+        "rev": "8334c84f312dc6ba0ed49c414047a1517fa92eab",
         "type": "github"
       },
       "original": {
