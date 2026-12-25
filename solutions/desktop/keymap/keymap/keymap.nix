@@ -28,7 +28,7 @@ let
 in
 [
   (bind "SUPER + Q" "Apps: Terminal" (shell "open -na kitty"))
-  (bindAs "SUPER + C" "Windows: Close window" "Quit app (in Finder, close the window)" (call "quit" [ ]))
+  (bindAs "SUPER + C" "Windows: Close window" "Quit app (in Finder and Tailscale, close the window)" (call "quit" [ ]))
   (bind "SUPER + E" "Apps: File manager" (shell "open -a Finder"))
   (skip "SUPER + V" "Windows: Toggle floating" noTiling)
   (skip "SUPER + SHIFT + V" "Windows: Pin (show on all workspaces)" "macOS cannot pin a window from a key")
