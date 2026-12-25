@@ -2,6 +2,7 @@ let
   linux = {
     cli = "tailscale";
     command = "sudo tailscale";
+    status = "tailscale status --json 2>/dev/null";
     missing = ''
       if on_nixos; then say "the tailscale CLI is not installed. Set dotfiles.nixos.tailscale.enable = true in the NixOS modules of this machine and switch NixOS. Then switch again for the next step."; fi
       say "the tailscale CLI is not installed. Apply the root steps, then switch again for the next step. Run:" "  sudo $root_program"'';
@@ -12,6 +13,7 @@ let
   macApp = {
     cli = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
     command = macApp.cli;
+    status = ''read -r vpn < <(/usr/sbin/scutil --nc status Tailscale 2>/dev/null); [ "$vpn" = Connected ] && ${macApp.cli} status --json 2>/dev/null'';
     missing = ''say "the Tailscale app is not installed. Install it, then switch again for the next step. Run:" "  brew install --cask tailscale-app"'';
     down = "the Tailscale app is not answering. Open it and finish its setup if it asks";
     start = "open -a Tailscale";
@@ -20,6 +22,7 @@ let
   macDaemon = package: {
     cli = "${package}/bin/tailscale";
     command = "sudo /run/current-system/sw/bin/tailscale";
+    status = "${package}/bin/tailscale status --json 2>/dev/null";
     missing = ":";
     down = "tailscaled is not answering. Start it";
     start = "sudo launchctl kickstart system/com.tailscale.tailscaled";
@@ -64,7 +67,7 @@ let
       ${platform.missing}
     fi
 
-    status=$(${platform.cli} status --json 2>/dev/null)
+    status=$(${platform.status})
     state=$(field .BackendState "$status")
     has_login=$(field .HaveNodeKey "$status")
     current=$(field .CurrentTailnet.Name "$status")
@@ -97,7 +100,7 @@ let
 in
 {
   name = "Tailscale";
-  description = "tailscaled, and the way onto the tailnet of the machine's profile. You join by hand: activation never joins, fetches no auth key, and prints the command when tailscaled needs a login. A machine already logged in to a tailnet other than the one the identity names for its profile gets a warning with the command that moves it, never a move. Arch and Fedora: distro package and unit, the user as operator. NixOS: tailscaled comes from the NixOS module. darwin: the Tailscale app with a GUI, and the open-source tailscaled as a launchd daemon on a headless Mac.";
+  description = "tailscaled, and the way onto the tailnet of the machine's profile. You join by hand: activation never joins, fetches no auth key, and prints the command when tailscaled needs a login. A machine already logged in to a tailnet other than the one the identity names for its profile gets a warning with the command that moves it, never a move. Arch and Fedora: distro package and unit, the user as operator. NixOS: tailscaled comes from the NixOS module. darwin: the Tailscale app with a GUI, which activation asks only while macOS reports its VPN as connected, and the open-source tailscaled as a launchd daemon on a headless Mac.";
   platforms = [ "linux" "darwin" ];
 
   home = { lib, machine, ... }: {
