@@ -133,8 +133,9 @@ def operator(port):
             bearer = {"Authorization": "Bearer " + f.read()}
         body = json.dumps({"key": "FIXTURE_KEY"}).encode()
         expect("this machine opens requests", box.fetch("/api/requests", bearer, body) == 200)
-        expect("a request that came over the route cannot use the API",
-               box.fetch("/api/requests", bearer | {"X-Forwarded-Host": "box.example.invalid"}, body) == 403)
+        for proxied in ({"X-Forwarded-For": "192.0.2.1"}, {"X-Forwarded-Host": ""}):
+            expect(f"a request that came over the route cannot use the API {proxied}",
+                   box.fetch("/api/requests", bearer | proxied, body) == 403)
         box.state(node={"UserID": 1, "DNSName": "box.other.example.invalid."})
         said = box.ask()
         expect("a move to another tailnet moves the route and the link", f"https://box.other.example.invalid:{port}/r/" in said.stdout, said)
