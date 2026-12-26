@@ -116,6 +116,16 @@ The command under `run` gets those secrets, without `INFISICAL_TOKEN` or the mac
 
 nixpkgs marks Nomad unfree and the public cache does not hold it, so the first switch compiles it.
 
+## Secret inbox
+
+On a machine with `secrets = "infisical"`, the `secret-inbox` service gives `infisical-ask` a form that you open on your phone to add a missing secret. It does nothing until the machine has an Infisical project, a `machine.env`, and the credentials `infisical/inbox-client-id` and `infisical/inbox-client-secret`.
+
+While the service runs, it publishes its port, 8470, on the tailnet with a foreground `tailscale serve`. The route ends with the service. It never uses Funnel, opens no firewall port, and changes no other `tailscale serve` entry. The tailnet needs HTTPS certificates, and its access rules must let the phone reach port 8470.
+
+Your user must be the tailscale operator. If the route is not up, `infisical-ask` prints the reason and no link.
+
+The form accepts the tailnet login that owns the machine. A tagged machine has no such login, so set `private.secretInbox.allowedLogin` in its entry to the tailnet login of the phone.
+
 ## Agents without the session secrets
 
 By default every bash loads the session env, and so do the agents that start from one. `private.agentsNameSecrets = true` in a machine's entry keeps it from them:

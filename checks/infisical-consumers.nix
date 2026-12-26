@@ -74,7 +74,7 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
   EOF
   cat > "$fakes/tailscale" <<'EOF'
   #!${pkgs.runtimeShell}
-  echo '{"Self": {"UserID": 1, "DNSName": "box.example.invalid."}, "User": {"1": {"LoginName": "fixture-owner"}}}'
+  exec ${pkgs.python3}/bin/python3 -I ${./fake-tailscale.py} "$@"
   EOF
   cat > "$fakes/secret-tool" <<'EOF'
   #!${pkgs.runtimeShell}
@@ -215,7 +215,7 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
   creds=$TMPDIR/run/dotfiles-credentials-secret-inbox
   HOME=$scratch LOG=$log PATH=$fakes:${pkgs.coreutils}/bin ${credential} files "$creds" infisical/inbox-client-id infisical/inbox-client-secret 2> "$log/prestart"
   [ "$(stat -c %a "$creds/infisical/inbox-client-secret" 2>/dev/null)" = 600 ] || { said=$(cat "$log/prestart"); fail "the inbox's pre-start writes its identity from the local store as 0600 files"; }
-  (cd "$scratch" && HOME=$scratch PATH=$fakes:${pkgs.coreutils}/bin INBOX_PORT=18470 INFISICAL_API_URL=http://127.0.0.1:18471 DOTFILES_CREDENTIALS_DIRECTORY=$creds \
+  (cd "$scratch" && HOME=$scratch FAKE_TAILSCALE=$log PATH=$fakes:${pkgs.coreutils}/bin INBOX_PORT=18470 INFISICAL_API_URL=http://127.0.0.1:18471 DOTFILES_CREDENTIALS_DIRECTORY=$creds \
     exec ${pkgs.python3}/bin/python3 "$inbox" 2> "$log/inbox") &
   inboxpid=$!
   for _ in $(seq 100); do [ -s "$scratch/.config/infisical/inbox.token" ] && break; sleep 0.1; done

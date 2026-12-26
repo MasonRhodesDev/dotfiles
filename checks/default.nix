@@ -141,6 +141,8 @@ fromSolutions // machineChecks // {
 
   infisical-consumers = import ./infisical-consumers.nix { inherit lib pkgs stub; };
 
+  secret-inbox = import ./secret-inbox.nix { inherit lib pkgs stub; };
+
   infisical-projects = import ./infisical-projects.nix { inherit dot lib pkgs stub; };
 
   credential-chain = import ./credential-chain.nix { inherit lib pkgs stub evalHome; };
