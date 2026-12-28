@@ -23,6 +23,9 @@
       '';
     };
 
+    xdg.configFile."wofi/change-default-audio-device.js".source = "${./audio-menu}/change-default-audio-device.js";
+    xdg.configFile."wofi/audio-devices.js".source = "${./audio-menu}/audio-devices.js";
+
     dotfiles.mutable.".config/hypr/power.conf" = { strategy = "overwrite"; source = ./power.conf; };
 
     xdg.configFile."uwsm/env".text = ''
@@ -76,8 +79,8 @@
     {
       repositories = pins.approved approved (pins.parse (builtins.readFile "${inputs.hypr-de}/get-hypr-de.sh"));
       packages = {
-        arch = [ "hypr-de" "hyprstate" "uwsm" ];
-        fedora = [ "hypr-de" "hyprstate" "uwsm" ];
+        arch = [ "hypr-de" "hyprstate" "uwsm" "wofi" "nodejs" ];
+        fedora = [ "hypr-de" "hyprstate" "uwsm" "wofi" "nodejs" ];
       };
     };
 
