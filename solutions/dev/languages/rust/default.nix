@@ -1,3 +1,10 @@
+let
+  prune = pkgs: pkgs.lib.getExe (pkgs.writeShellApplication {
+    name = "prune-cargo-targets";
+    runtimeInputs = [ pkgs.coreutils pkgs.findutils ];
+    text = builtins.readFile ./prune-cargo-targets;
+  });
+in
 {
   name = "Rust";
   description = "rustup with a default stable toolchain, cargo-deny, and the weekly prune of stale target dirs.";
@@ -13,10 +20,10 @@
       fi
     '';
     home.file.".bashrc.d/rust.bashrc" = lib.mkIf (lib.elem "bash" machine.enabled) { source = ./rust.bashrc; };
-    home.file.".local/bin/prune-cargo-targets" = { source = ./prune-cargo-targets; executable = true; };
+    home.file.".local/bin/prune-cargo-targets".source = prune pkgs;
   };
 
-  linux.home = { ... }: {
+  linux.home = { pkgs, ... }: {
     systemd.user.services.prune-cargo-targets = {
       Unit = {
         Description = "Reclaim Rust build caches nothing is using";
@@ -24,7 +31,7 @@
       };
       Service = {
         Type = "oneshot";
-        ExecStart = "%h/.local/bin/prune-cargo-targets";
+        ExecStart = prune pkgs;
         Nice = 19;
         IOSchedulingClass = "idle";
       };
@@ -68,6 +75,7 @@
         unit() { said=$(env -i HOME="$HOME" "$@" 2>&1); }
 
         unit "${command}" --dry-run || fail "the unit's command starts with an empty environment"
+        unit "$HOME/.local/bin/prune-cargo-targets" --dry-run || fail "the installed command starts with an empty environment"
         [ -e "$HOME/repos/stale/target" ] || fail "a dry run removes nothing"
         unit "${command}" || fail "the unit's command succeeds"
         [ ! -e "$HOME/repos/stale/target" ] || fail "a cache untouched for longer than the limit is removed"
