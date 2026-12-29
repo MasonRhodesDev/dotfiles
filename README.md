@@ -147,6 +147,33 @@ The option writes `~/.config/dotfiles/agents-name-secrets`. To undo it, delete t
 
 This prevents accidents and is not a barrier. An agent runs as you, so it can still read any secret on purpose.
 
+## Orca as a service
+
+On a Linux machine that hosts agents, `private.orcaServer` in its entry runs Orca as a systemd user service. The service starts at boot and restarts after a crash, and the Orca app is only a window connected to it.
+
+```nix
+private.orcaServer = {
+  bind = "0.0.0.0";
+  alarmUrl = "http://alertmanager.example.com:9093/api/v2/alerts";
+};
+```
+
+| Option | Is |
+|--------|----|
+| `bind` | the address the server listens on. Optional, `127.0.0.1` by default. |
+| `port` | its port. Optional, `6768` by default, which is the port of the Orca app. |
+| `alarmUrl` | the Alertmanager address that gets an alert when Orca does not answer three checks in a row, five minutes apart. Optional. |
+
+The switch installs the service but does not start it, because the Orca app still owns the profile. Open the app once, so that Orca unpacks its command line tool, and then run:
+
+```sh
+systemd-run --user --collect --unit orca-server-takeover ~/.local/bin/orca-server takeover
+```
+
+It quits the app, copies the profile to `~/.local/state/orca-server/profile-before-takeover`, starts the service and opens a window connected to it. If the service does not answer within a minute, the app gets its profile back. `orca-server back` undoes a takeover later: it closes the window, stops the service and opens the app. The copy stays, and you move it away before the next takeover.
+
+The service cannot read the app's account sign-in, so sign in again after the takeover with `orca-ide auth login`. A dotfiles switch never restarts the service, so a changed unit waits for its next start. After an update of the app, `systemctl --user restart orca-server` starts the new version. `systemctl --user stop orca-server` stops Orca without an alert.
+
 ## NixOS
 
 A NixOS machine declares its system through `nixos.modules` in the entry. The flake emits `nixosConfigurations.<name>`, which `nixos-rebuild` builds and switches:

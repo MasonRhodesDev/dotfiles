@@ -127,6 +127,8 @@ fromSolutions // machineChecks // {
 
   t3code = decided "t3code" (import ./t3code.nix { inherit dot lib; });
 
+  orca-server = decided "orca-server" (import ./orca-server.nix { inherit dot lib; });
+
   github-ssh = import ./github-ssh.nix { inherit dot lib pkgs; };
 
   tailscale-by-hand = import ./tailscale-by-hand.nix { inherit lib pkgs stub; };
