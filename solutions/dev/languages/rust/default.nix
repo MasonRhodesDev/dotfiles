@@ -77,6 +77,14 @@ in
         unit "${command}" --dry-run || fail "the unit's command starts with an empty environment"
         unit "$HOME/.local/bin/prune-cargo-targets" --dry-run || fail "the installed command starts with an empty environment"
         [ -e "$HOME/repos/stale/target" ] || fail "a dry run removes nothing"
+        for days in abc 1.5 -5 0 "14 days"; do
+          unit CARGO_PRUNE_DAYS="$days" "${command}" && fail "an age of '$days' stops the script"
+          for repo in stale fresh mixed; do
+            [ -e "$HOME/repos/$repo/target/debug/old" ] || fail "an age of '$days' removes nothing"
+          done
+        done
+        unit CARGO_PRUNE_DAYS=99999999999999999999 "${command}" || true
+        [ -e "$HOME/repos/fresh/target/debug/old" ] || fail "a cache whose age cannot be read is kept"
         unit "${command}" || fail "the unit's command succeeds"
         [ ! -e "$HOME/repos/stale/target" ] || fail "a cache untouched for longer than the limit is removed"
         [ -e "$HOME/repos/fresh/target/debug/new" ] || fail "a cache in use is kept"

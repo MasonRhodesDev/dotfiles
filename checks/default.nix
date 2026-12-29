@@ -192,5 +192,16 @@ fromSolutions // machineChecks // {
     touch $out
   '';
 
+  script-interpreters = pkgs.runCommand "check-script-interpreters" { } ''
+    cd ${../.}
+    wrong=$(find . -type f -exec awk 'FNR == 1 && /^#!/ && !/^#! *(\/bin\/sh|\/usr\/bin\/env)( |$)/ { print FILENAME ": " $0 } { nextfile }' {} +)
+    if [ -n "$wrong" ]; then
+      echo "These scripts name an interpreter that NixOS does not have. Use /usr/bin/env or /bin/sh:"
+      echo "$wrong"
+      exit 1
+    fi
+    touch $out
+  '';
+
   leak-scan = import ./leak-scan.nix { inherit lib pkgs; inherit (inputs) private; };
 }
