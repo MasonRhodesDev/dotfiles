@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+PATH=@jq@/bin:$PATH
+
+unit=${ORCA_SERVER_UNIT:-orca-server}
+cli=$HOME/.local/bin/orca-ide
+profile=$HOME/.config/orca
+window_profile=$HOME/.config/orca-window
+state=$HOME/.local/state/orca-server
+owns_profile=$state/owns-profile
+backup=$state/profile-before-takeover
+entry=$HOME/.local/share/applications/orca-ide.desktop
+launcher=$HOME/.cache/orca/appimage/launcher/installed
+
+say() { echo "orca-server: $*" >&2; }
+
+orca() { ORCA_USER_DATA_PATH=$profile timeout 30 "$cli" "$@"; }
+
+running_pid() { orca status --json 2>/dev/null | jq -r '.result | select(.runtime.state == "ready") | .app.pid // empty'; }
+
+in_service() { grep -q "/$unit\.service$" "/proc/$1/cgroup" 2>/dev/null; }
+
+appimage() {
+  local generation
+  generation=$(readlink -f "$launcher") || return 1
+  cat "${generation%/*/resources/bin/orca-ide}/source-appimage"
+}
+
+wait_ready() {
+  local pid
+  for _ in $(seq 60); do
+    pid=$(running_pid)
+    if [ -n "$pid" ] && in_service "$pid"; then return 0; fi
+    sleep 1
+  done
+  say "$unit.service does not answer after a minute. See: journalctl --user -u $unit.service"
+  return 1
+}
+
+quit_app() {
+  local pid
+  pid=$(running_pid)
+  [ -n "$pid" ] || return 0
+  kill -TERM "$pid"
+  for _ in $(seq 60); do
+    [ -e "/proc/$pid" ] || return 0
+    sleep 1
+  done
+  say "the Orca app (pid $pid) did not quit. Quit it by hand, then run this again. Nothing was changed"
+  return 1
+}
+
+open_app() { systemd-run --user --quiet --collect --unit "$unit-window" "$(realpath "$0")" window; }
+
+pair_window() {
+  local name code
+  name=$(uname -n)
+  mkdir -p "$window_profile"
+  chmod 700 "$window_profile"
+  if ORCA_USER_DATA_PATH=$window_profile "$cli" bot list --environment "$name" > /dev/null 2>&1; then return 0; fi
+  code=$(orca pair --address 127.0.0.1 --json | grep -o 'orca://pair[^"]*' | head -n 1)
+  ORCA_USER_DATA_PATH=$window_profile "$cli" environment add --name "$name" --pairing-code "$code" > /dev/null
+}
+
+entry_opens_window() {
+  [ -f "$entry" ] || return 0
+  [ -f "$state/orca-ide.desktop" ] || cp -p "$entry" "$state/orca-ide.desktop"
+  sed -i "s|^Exec=.*|Exec=$HOME/.local/bin/orca-server window %U|" "$entry"
+}
+
+entry_opens_app() { if [ -f "$state/orca-ide.desktop" ]; then mv -f "$state/orca-ide.desktop" "$entry"; fi; }
+
+takeover() {
+  if [ -e "$owns_profile" ]; then say "$unit.service already owns the Orca profile"; return 0; fi
+  if ! systemctl --user cat "$unit.service" > /dev/null 2>&1; then say "$unit.service is not installed"; return 1; fi
+  if ! appimage > /dev/null; then say "no unpacked Orca under ~/.cache/orca. Open the Orca app once"; return 1; fi
+  mkdir -p "$state"
+  if [ -e "$backup" ]; then say "$backup is in the way. Move it, then run this again"; return 1; fi
+  quit_app
+  cp -a --reflink=auto "$profile" "$backup"
+  touch "$owns_profile"
+  if ! { systemctl --user start "$unit.service" && wait_ready && pair_window; }; then
+    say "the takeover failed, so the app gets its profile back"
+    back
+    return 1
+  fi
+  entry_opens_window
+  open_app
+  say "$unit.service owns the Orca profile now. The way back: orca-server back"
+}
+
+back() {
+  rm -f "$owns_profile"
+  systemctl --user stop "$unit.service"
+  entry_opens_app
+  if [ -n "$(running_pid)" ]; then say "another Orca still serves $profile"; return 1; fi
+  open_app
+  say "the app owns the Orca profile again. The profile from before the takeover is in $backup"
+}
+
+window() {
+  local app
+  app=$(appimage)
+  if [ -e "$owns_profile" ]; then exec "$app" --user-data-dir="$window_profile" "$@"; fi
+  exec "$app" "$@"
+}
+
+case "${1:-}" in
+  takeover | back) "$1" ;;
+  window) shift; window "$@" ;;
+  *) say "usage: orca-server takeover | back | window [url]"; exit 64 ;;
+esac
