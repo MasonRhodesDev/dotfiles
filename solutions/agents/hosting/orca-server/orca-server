@@ -14,9 +14,11 @@ launcher=$HOME/.cache/orca/appimage/launcher/installed
 
 say() { echo "orca-server: $*" >&2; }
 
-orca() { ORCA_USER_DATA_PATH=$profile timeout 30 "$cli" "$@"; }
+orca() { ORCA_USER_DATA_PATH=$1 timeout 30 "$cli" "${@:2}"; }
 
-running_pid() { orca status --json 2>/dev/null | jq -r '.result | select(.runtime.state == "ready") | .app.pid // empty'; }
+ready_pid() { orca "$profile" status --json 2>/dev/null | jq -r '.result | select(.runtime.state == "ready") | .app.pid // empty'; }
+
+running_pid() { orca "$1" status --json 2>/dev/null | jq -er '.result.app | if .running then .pid else "none" end'; }
 
 in_service() { grep -q "/$unit\.service$" "/proc/$1/cgroup" 2>/dev/null; }
 
@@ -29,7 +31,7 @@ appimage() {
 wait_ready() {
   local pid
   for _ in $(seq 60); do
-    pid=$(running_pid)
+    pid=$(ready_pid)
     if [ -n "$pid" ] && in_service "$pid"; then return 0; fi
     sleep 1
   done
@@ -37,29 +39,32 @@ wait_ready() {
   return 1
 }
 
-quit_app() {
+quit_orca() {
   local pid
-  pid=$(running_pid)
-  [ -n "$pid" ] || return 0
+  if ! pid=$(running_pid "$1"); then say "cannot tell whether an Orca uses $1"; return 1; fi
+  [ "$pid" != none ] || return 0
   kill -TERM "$pid"
   for _ in $(seq 60); do
     [ -e "/proc/$pid" ] || return 0
     sleep 1
   done
-  say "the Orca app (pid $pid) did not quit. Quit it by hand, then run this again. Nothing was changed"
+  say "the Orca on $1 (pid $pid) did not quit"
   return 1
 }
 
-open_app() { systemd-run --user --quiet --collect --unit "$unit-window" "$(realpath "$0")" window; }
+open_orca() {
+  systemctl --user stop "$unit-window.service" 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit "$unit-window" "$(realpath "$0")" window
+}
 
 pair_window() {
   local name code
   name=$(uname -n)
   mkdir -p "$window_profile"
   chmod 700 "$window_profile"
-  if ORCA_USER_DATA_PATH=$window_profile "$cli" bot list --environment "$name" > /dev/null 2>&1; then return 0; fi
-  code=$(orca pair --address 127.0.0.1 --json | grep -o 'orca://pair[^"]*' | head -n 1)
-  ORCA_USER_DATA_PATH=$window_profile "$cli" environment add --name "$name" --pairing-code "$code" > /dev/null
+  if orca "$window_profile" bot list --environment "$name" > /dev/null 2>&1; then return 0; fi
+  code=$(orca "$profile" pair --address 127.0.0.1 --json | grep -o 'orca://pair[^"]*' | head -n 1)
+  orca "$window_profile" environment add --name "$name" --pairing-code "$code" > /dev/null
 }
 
 entry_opens_window() {
@@ -76,8 +81,15 @@ takeover() {
   if ! appimage > /dev/null; then say "no unpacked Orca under ~/.cache/orca. Open the Orca app once"; return 1; fi
   mkdir -p "$state"
   if [ -e "$backup" ]; then say "$backup is in the way. Move it, then run this again"; return 1; fi
-  quit_app
-  cp -a --reflink=auto "$profile" "$backup"
+  if ! quit_orca "$profile"; then say "nothing was changed. Quit the Orca app by hand, then run this again"; return 1; fi
+  trap 'trap "" INT TERM HUP; say "interrupted, so the app gets its profile back"; back; exit 1' INT TERM HUP
+  rm -rf "$backup.partial"
+  if ! { cp -a --reflink=auto "$profile" "$backup.partial" && mv "$backup.partial" "$backup"; }; then
+    rm -rf "$backup.partial"
+    say "could not copy the profile, so the app opens again"
+    open_orca
+    return 1
+  fi
   touch "$owns_profile"
   if ! { systemctl --user start "$unit.service" && wait_ready && pair_window; }; then
     say "the takeover failed, so the app gets its profile back"
@@ -85,17 +97,22 @@ takeover() {
     return 1
   fi
   entry_opens_window
-  open_app
+  trap - INT TERM HUP
+  open_orca
   say "$unit.service owns the Orca profile now. The way back: orca-server back"
 }
 
 back() {
+  local pid
   rm -f "$owns_profile"
+  quit_orca "$window_profile" || true
   systemctl --user stop "$unit.service"
   entry_opens_app
-  if [ -n "$(running_pid)" ]; then say "another Orca still serves $profile"; return 1; fi
-  open_app
-  say "the app owns the Orca profile again. The profile from before the takeover is in $backup"
+  pid=$(running_pid "$profile") || pid=unknown
+  if [ "$pid" != none ]; then say "an Orca may still use $profile (pid $pid), so the app was not opened"; return 1; fi
+  open_orca
+  say "the app owns the Orca profile again"
+  if [ -e "$backup" ]; then say "the profile from before the takeover is in $backup. Move it before the next takeover"; fi
 }
 
 window() {

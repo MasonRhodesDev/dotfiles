@@ -170,9 +170,9 @@ The switch installs the service but does not start it, because the Orca app stil
 systemd-run --user --collect --unit orca-server-takeover ~/.local/bin/orca-server takeover
 ```
 
-It quits the app, copies the profile to `~/.local/state/orca-server/profile-before-takeover`, starts the service and opens a window connected to it. If the service does not answer within a minute, the app gets its profile back. `orca-server back` undoes a takeover later.
+It quits the app, copies the profile to `~/.local/state/orca-server/profile-before-takeover`, starts the service and opens a window connected to it. If the service does not answer within a minute, the app gets its profile back. `orca-server back` undoes a takeover later: it closes the window, stops the service and opens the app. The copy stays, and you move it away before the next takeover.
 
-The service cannot read the app's account sign-in, so sign in again after the takeover with `orca-ide auth login`. After an update of the app, `systemctl --user restart orca-server` starts the new version. `systemctl --user stop orca-server` stops Orca without an alert.
+The service cannot read the app's account sign-in, so sign in again after the takeover with `orca-ide auth login`. A dotfiles switch never restarts the service, so a changed unit waits for its next start. After an update of the app, `systemctl --user restart orca-server` starts the new version. `systemctl --user stop orca-server` stops Orca without an alert.
 
 ## NixOS
 
