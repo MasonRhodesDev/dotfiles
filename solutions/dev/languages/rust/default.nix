@@ -39,4 +39,42 @@
       Install.WantedBy = [ "timers.target" ];
     };
   };
+
+  checks = { pkgs, lib, evalHome, ... }:
+    let
+      home = (evalHome {
+        modules = [ (import ./default.nix).home (import ./default.nix).linux.home ];
+        enabled = [ "rust" ];
+      }).config;
+      command = lib.replaceStrings [ "%h" ] [ "$HOME" ] (toString home.systemd.user.services.prune-cargo-targets.Service.ExecStart);
+    in
+    lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      prune-cargo-targets = pkgs.runCommand "prune-cargo-targets" { } ''
+        export HOME=$TMPDIR/home
+        mkdir -p "$HOME/.local/bin"
+        cp ${home.home.file.".local/bin/prune-cargo-targets".source} "$HOME/.local/bin/prune-cargo-targets"
+        chmod +x "$HOME/.local/bin/prune-cargo-targets"
+
+        for repo in stale fresh mixed not-rust; do
+          mkdir -p "$HOME/repos/$repo/target/debug"
+          touch "$HOME/repos/$repo/target/debug/"{old,new}
+          [ "$repo" = not-rust ] || touch "$HOME/repos/$repo/Cargo.toml"
+        done
+        find "$HOME/repos/"{stale,mixed,not-rust}/target -exec touch -d '30 days ago' {} +
+        touch "$HOME/repos/mixed/target/debug/new"
+        find "$HOME/repos/mixed/target" -type d -exec touch -d '30 days ago' {} +
+
+        fail() { echo "FAIL $1"; echo "  said: $said"; exit 1; }
+        unit() { said=$(env -i HOME="$HOME" "$@" 2>&1); }
+
+        unit "${command}" --dry-run || fail "the unit's command starts with an empty environment"
+        [ -e "$HOME/repos/stale/target" ] || fail "a dry run removes nothing"
+        unit "${command}" || fail "the unit's command succeeds"
+        [ ! -e "$HOME/repos/stale/target" ] || fail "a cache untouched for longer than the limit is removed"
+        [ -e "$HOME/repos/fresh/target/debug/new" ] || fail "a cache in use is kept"
+        [ -e "$HOME/repos/mixed/target/debug/old" ] || fail "one recent file keeps the whole cache"
+        [ -e "$HOME/repos/not-rust/target/debug/old" ] || fail "a target directory without a Cargo.toml is kept"
+        touch $out
+      '';
+    };
 }
