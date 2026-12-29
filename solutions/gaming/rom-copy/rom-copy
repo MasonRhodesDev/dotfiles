@@ -1,0 +1,44 @@
+source=${ROM_COPY_SOURCE:?}
+server=${ROM_COPY_SERVER:?}
+key=${ROM_COPY_KEY:?}
+transport=(ssh -F none -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
+options=(-rt --delete-delay --timeout=300 --itemize-changes -e "${transport[*]}")
+busy=75
+
+tell() { "${transport[@]}" "$server" "$1"; }
+fail() {
+  echo "rom-copy: $2" >&2
+  tell "report $1 failed" || echo "rom-copy: could not report the failure" >&2
+  exit 1
+}
+
+copy() {
+  [ -n "$(ls -A "$source")" ] || fail copy "$source is missing or empty, so nothing was copied"
+  rsync "${options[@]}" --bwlimit=40M "$source/" "$server:current/" || fail copy "the copy failed"
+  tell "report copy ok" || exit 1
+}
+
+verify() {
+  local different
+  different=$(rsync "${options[@]}" --checksum --dry-run "$source/" "$server:current/") || fail verify "the check failed"
+  [ -z "$different" ] || fail verify "these files differ on the server:"$'\n'"$different"
+  tell "report verify ok" || exit 1
+}
+
+wait_for_other_run() {
+  [ ! -d "$source" ] || { exec 9< "$source" && flock 9; }
+}
+
+wait_for_other_run
+tell ready
+case $? in
+  0) ;;
+  "$busy") exit 0 ;;
+  *) echo "rom-copy: $server does not accept a copy" >&2; exit 1 ;;
+esac
+
+case ${1:-copy} in
+  copy) copy ;;
+  verify) copy && verify ;;
+  *) echo "usage: rom-copy [copy|verify]" >&2; exit 2 ;;
+esac

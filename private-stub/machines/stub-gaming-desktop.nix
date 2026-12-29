@@ -5,4 +5,5 @@
   private.xwaylandPrimary = "EXAMPLE-MONITOR";
   private.softMixerNodes = [ "~alsa_output.usb-Example_Headset.*" ];
   private.ssh."example-nas" = { HostName = "nas.example.invalid"; User = "games"; IdentityFile = "~/.ssh/games"; IdentitiesOnly = true; };
+  private.romCopy = { source = "/srv/roms"; server = "roms@nas.example.invalid"; calendar = "*-*-* 06/4:00:00 Etc/UTC"; };
 }
