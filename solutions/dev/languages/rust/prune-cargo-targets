@@ -1,5 +1,9 @@
 ROOTS=("${CARGO_PRUNE_ROOTS:-$HOME/repos}")
 DAYS="${CARGO_PRUNE_DAYS:-14}"
+if ! [[ $DAYS =~ ^[1-9][0-9]*$ ]]; then
+    echo "prune-cargo-targets: CARGO_PRUNE_DAYS must be a whole number of days, 1 or more, not '$DAYS'. Nothing was removed." >&2
+    exit 64
+fi
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 
@@ -10,7 +14,7 @@ while IFS= read -r -d '' target; do
     repo=$(dirname "$target")
     [ -f "$repo/Cargo.toml" ] || continue
 
-    if [ -n "$(find "$target" -newermt "-${DAYS} days" -print -quit 2>/dev/null)" ]; then
+    if ! recent=$(find "$target" -newermt "-${DAYS} days" -print -quit 2>/dev/null) || [ -n "$recent" ]; then
         kept=$((kept + 1))
         continue
     fi
