@@ -116,6 +116,32 @@ The command under `run` gets those secrets, without `INFISICAL_TOKEN` or the mac
 
 nixpkgs marks Nomad unfree and the public cache does not hold it, so the first switch compiles it.
 
+## A copy of the game ROMs
+
+On a Linux machine with `uses = [ "gaming" ]`, `private.romCopy` copies a folder of ROMs to a server several times a day. Once a week it compares both by checksum. Without the option, nothing is installed.
+
+```nix
+private.romCopy = {
+  source = "/srv/roms";
+  server = "roms@nas.example.com";
+};
+```
+
+| Option | Is |
+|--------|----|
+| `private.romCopy.source` | the folder to copy. It is only read. |
+| `private.romCopy.server` | the SSH login on the server, whose host key must be in `known_hosts` |
+| `private.romCopy.key` | the private SSH key. Optional, `~/.ssh/rom-copy` by default. |
+| `private.romCopy.calendar`, `.verifyCalendar` | the systemd calendar of the copy and of the check. Optional, every 4 hours and Saturday at 14:00 by default. |
+
+The server decides what the key may do, so give the key a forced command there. That command reads `SSH_ORIGINAL_COMMAND` and answers these requests:
+
+| Request | The server |
+|---------|------------|
+| `ready` | exits 0 when it takes a copy now, 75 when it is busy, which puts the copy off without an error |
+| `rsync --server ... . current/` | receives the files. The client deletes what is gone from the source, so add `--backup` and `--backup-dir` here to keep deleted and changed files. |
+| `report copy ok`, `report copy failed`, `report verify ok`, `report verify failed` | records the result. Raise the alert on the server, by the age of the last good copy, so that it also notices a copy that never ran. |
+
 ## Agents without the session secrets
 
 By default every bash loads the session env, and so do the agents that start from one. `private.agentsNameSecrets = true` in a machine's entry keeps it from them:
