@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+FAILURES_BEFORE_ALERT = 3
+STILL_FIRING_FOR = timedelta(minutes=20)
+CHECK_TIMEOUT_S = 45
+SLEEP_NOTICED_AFTER_S = 5
+
+unit = os.environ["ORCA_ALARM_UNIT"]
+url = os.environ["ORCA_ALARM_URL"]
+runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / unit
+state_file = runtime / "alarm.json"
+stopped_on_purpose = runtime / "stopped"
+
+
+def slept_seconds():
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def answers():
+    try:
+        out = subprocess.run(sys.argv[1:], capture_output=True, timeout=CHECK_TIMEOUT_S, check=False).stdout
+        return json.loads(out)["result"]["runtime"]["state"] == "ready"
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def post(since, ends):
+    host = os.uname().nodename
+    clock = datetime.fromisoformat(since).astimezone().strftime("%H:%M")
+    alert = {
+        "labels": {"alertname": "OrcaServerDown", "severity": "critical", "job": unit, "node": host},
+        "annotations": {
+            "summary": f"Orca on {host} has not answered since {clock}, so no bot runs there. "
+            f"Start it again: systemctl --user restart {unit}",
+        },
+        "startsAt": since,
+        "endsAt": ends.isoformat(),
+    }
+    request = urllib.request.Request(
+        url, data=json.dumps([alert]).encode(), headers={"Content-Type": "application/json"}
+    )
+    urllib.request.urlopen(request, timeout=10).close()
+
+
+def step(state):
+    now = datetime.now(timezone.utc)
+    slept = slept_seconds()
+    if slept - state.get("slept", slept) > SLEEP_NOTICED_AFTER_S and not state.get("sent"):
+        state = {}
+    if stopped_on_purpose.exists() or answers():
+        if state.get("sent"):
+            try:
+                post(state["since"], now)
+            except OSError as error:
+                print(f"all-clear not sent: {error}", file=sys.stderr)
+                return {**state, "slept": slept}
+            print("cleared")
+        return {"slept": slept}
+    state = {
+        **state,
+        "slept": slept,
+        "since": state.get("since", now.isoformat()),
+        "failures": state.get("failures", 0) + 1,
+    }
+    print(f"no answer, {state['failures']} in a row")
+    if state["failures"] >= FAILURES_BEFORE_ALERT:
+        try:
+            post(state["since"], now + STILL_FIRING_FOR)
+            state["sent"] = True
+        except OSError as error:
+            print(f"alert not sent: {error}", file=sys.stderr)
+    return state
+
+
+runtime.mkdir(mode=0o700, exist_ok=True)
+try:
+    before = json.loads(state_file.read_text())
+except (OSError, ValueError):
+    before = {}
+state_file.write_text(json.dumps(step(before)))
