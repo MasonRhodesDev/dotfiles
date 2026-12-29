@@ -1,7 +1,7 @@
 let
   program = pkgs: pkgs.writeShellApplication {
     name = "rom-copy";
-    runtimeInputs = [ pkgs.coreutils pkgs.openssh pkgs.rsync ];
+    runtimeInputs = [ pkgs.coreutils pkgs.openssh pkgs.rsync pkgs.util-linux ];
     bashOptions = [ ];
     text = builtins.readFile ./rom-copy;
   };
@@ -47,7 +47,7 @@ in
     };
 
   checks = { pkgs, ... }: {
-    rom-copy = pkgs.runCommand "rom-copy" { nativeBuildInputs = [ pkgs.rsync ]; } ''
+    rom-copy = pkgs.runCommand "rom-copy" { nativeBuildInputs = [ pkgs.rsync pkgs.util-linux ]; } ''
       mkdir -p bin roms/ps2 server/current
       echo game > "roms/ps2/Game, The (USA) [!].iso"
       cat > bin/ssh <<'EOF'
@@ -56,7 +56,7 @@ in
       command=''${all##* server }
       echo "$command" >> "$CALLS"
       case $command in
-        ready) exit "$READY" ;;
+        ready) [ ! -e held ] && exit "$READY" ;;
         report*) exit 0 ;;
         *) cd "$SERVER" && eval "$command" ;;
       esac
@@ -78,6 +78,11 @@ in
       run verify
       expect "a damaged copy fails the check" "1 ready,report copy ok,report verify failed,"
       grep -q "Game, The" said || { echo "FAIL the damaged file is named"; exit 1; }
+      touch held
+      (flock 9; touch locked; sleep 2; rm held) 9< roms &
+      until [ -e locked ]; do sleep 0.1; done
+      run
+      expect "a run waits until the other one is done" "0 ready,report copy ok,"
       READY=75 run
       expect "a busy server puts the copy off without an error" "0 ready,"
       READY=255 run

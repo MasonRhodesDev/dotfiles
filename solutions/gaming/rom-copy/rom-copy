@@ -25,6 +25,11 @@ verify() {
   tell "report verify ok" || exit 1
 }
 
+wait_for_other_run() {
+  [ ! -d "$source" ] || { exec 9< "$source" && flock 9; }
+}
+
+wait_for_other_run
 tell ready
 case $? in
   0) ;;
