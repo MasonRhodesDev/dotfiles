@@ -12,7 +12,10 @@ backup=$state/profile-before-takeover
 entry=$HOME/.local/share/applications/orca-ide.desktop
 launcher=$HOME/.cache/orca/appimage/launcher/installed
 
-say() { echo "orca-server: $*" >&2; }
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$unit
+keyring_was_locked=$runtime/keyring-locked
+
+say() { echo "orca-server: $*" >&2 || true; }
 
 orca() { ORCA_USER_DATA_PATH=$1 timeout 30 "$cli" "${@:2}"; }
 
@@ -20,7 +23,19 @@ ready_pid() { orca "$profile" status --json 2>/dev/null | jq -r '.result | selec
 
 running_pid() { orca "$1" status --json 2>/dev/null | jq -er '.result.app | if .running then .pid else "none" end'; }
 
-in_service() { grep -q "/$unit\.service$" "/proc/$1/cgroup" 2>/dev/null; }
+in_service() {
+  local pid=$1 main
+  main=$(systemctl --user show "$unit.service" --property MainPID --value)
+  while [ "${pid:-0}" -gt 1 ]; do
+    [ "$pid" != "$main" ] || return 0
+    pid=$(awk '/^PPid:/ { print $2 }' "/proc/$pid/status" 2>/dev/null) || return 1
+  done
+  return 1
+}
+
+keyring_locked() {
+  [ "$(timeout 5 busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked 2>/dev/null)" = "b true" ]
+}
 
 appimage() {
   local generation
@@ -44,7 +59,7 @@ quit_orca() {
   if ! pid=$(running_pid "$1"); then say "cannot tell whether an Orca uses $1"; return 1; fi
   [ "$pid" != none ] || return 0
   kill -TERM "$pid"
-  for _ in $(seq 60); do
+  for _ in $(seq 45); do
     [ -e "/proc/$pid" ] || return 0
     sleep 1
   done
@@ -52,9 +67,33 @@ quit_orca() {
   return 1
 }
 
+quit_leftover() {
+  local pid
+  quit_orca "$profile" && return 0
+  pid=$(running_pid "$profile") || return 1
+  [ "$pid" = none ] || kill -KILL "$pid"
+}
+
+note_keyring() {
+  rm -f "$keyring_was_locked"
+  if keyring_locked; then touch "$keyring_was_locked"; fi
+}
+
+restart_after_unlock() {
+  [ -e "$keyring_was_locked" ] || return 0
+  for _ in $(seq 60); do
+    if ! keyring_locked; then
+      systemctl --user try-restart "$unit.service"
+      return
+    fi
+    sleep 2
+  done
+  say "the keyring is still locked, so Orca keeps running without the sign-ins saved in it"
+}
+
 open_orca() {
   systemctl --user stop "$unit-window.service" 2>/dev/null || true
-  systemd-run --user --quiet --collect --unit "$unit-window" "$(realpath "$0")" window
+  systemd-run --user --quiet --collect --property KillMode=process --unit "$unit-window" "$(realpath "$0")" window
 }
 
 pair_window() {
@@ -82,7 +121,7 @@ takeover() {
   mkdir -p "$state"
   if [ -e "$backup" ]; then say "$backup is in the way. Move it, then run this again"; return 1; fi
   if ! quit_orca "$profile"; then say "nothing was changed. Quit the Orca app by hand, then run this again"; return 1; fi
-  trap 'trap "" INT TERM HUP; say "interrupted, so the app gets its profile back"; back; exit 1' INT TERM HUP
+  trap 'trap "" INT TERM HUP PIPE; say "interrupted, so the app gets its profile back"; back; exit 1' INT TERM HUP
   rm -rf "$backup.partial"
   if ! { cp -a --reflink=auto "$profile" "$backup.partial" && mv "$backup.partial" "$backup"; }; then
     rm -rf "$backup.partial"
@@ -104,9 +143,9 @@ takeover() {
 
 back() {
   local pid
-  rm -f "$owns_profile"
   quit_orca "$window_profile" || true
   systemctl --user stop "$unit.service"
+  rm -f "$owns_profile"
   entry_opens_app
   pid=$(running_pid "$profile") || pid=unknown
   if [ "$pid" != none ]; then say "an Orca may still use $profile (pid $pid), so the app was not opened"; return 1; fi
@@ -125,5 +164,8 @@ window() {
 case "${1:-}" in
   takeover | back) "$1" ;;
   window) shift; window "$@" ;;
+  quit-leftover) quit_leftover ;;
+  note-keyring) note_keyring ;;
+  restart-after-unlock) restart_after_unlock ;;
   *) say "usage: orca-server takeover | back | window [url]"; exit 64 ;;
 esac

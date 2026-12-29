@@ -26,19 +26,37 @@ in
           description = "Orca server";
           command = [ cli "serve" "--supervise" "--no-pairing" "--port" (toString (settings.port or 6768)) "--bind" (settings.bind or "127.0.0.1") ];
           requiresFile = [ ownsProfile ".local/bin/orca-ide" ];
-          environment.ORCA_USER_DATA_PATH = "${home}/.config/orca";
+          environment = { ORCA_USER_DATA_PATH = "${home}/.config/orca"; ORCA_SERVE_RUNTIME = "electron"; };
           systemd = {
             Unit = { StartLimitIntervalSec = 300; StartLimitBurst = 5; X-SwitchMethod = "keep-old"; };
             Service = {
               RuntimeDirectory = "orca-server";
               RuntimeDirectoryPreserve = true;
-              ExecStartPre = "/usr/bin/env rm -f %t/orca-server/stopped %h/.config/orca/serve-supervisor-brake.json";
+              ExecStartPre = [
+                "/usr/bin/env rm -f %t/orca-server/stopped %h/.config/orca/serve-supervisor-brake.json"
+                "-%h/.local/bin/orca-server note-keyring"
+              ];
               ExecStop = "/bin/sh -c 'test -z \"$MAINPID\" || touch %t/orca-server/stopped'";
+              ExecStopPost = "-%h/.local/bin/orca-server quit-leftover";
               KillMode = "process";
               TimeoutStopSec = 90;
               TasksMax = "infinity";
             };
           };
+        };
+
+        systemd.user.services.orca-server-login = {
+          Unit = {
+            Description = "Restart the Orca server when login opens the keyring";
+            After = [ "graphical-session.target" ];
+            ConditionPathExists = [ "%h/${ownsProfile}" "%t/orca-server/keyring-locked" ];
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = "%h/.local/bin/orca-server restart-after-unlock";
+            Environment = [ "PATH=/usr/local/bin:/usr/bin:/bin" ];
+          };
+          Install.WantedBy = [ "graphical-session.target" ];
         };
       }
       (lib.mkIf (settings ? alarmUrl) {
@@ -105,12 +123,27 @@ in
       pid=$(cat "$ORCA_USER_DATA_PATH/pid" 2>/dev/null)
       [ "$pid" != unknown ] || exit 1
       if [ -n "$pid" ] && [ -e "/proc/$pid" ]; then app='{"running":true,"pid":'$pid'}'; else app='{"running":false,"pid":null}'; fi
-      echo '{"result":{"app":'$app',"runtime":{"state":"starting"}}}'
+      echo '{"result":{"app":'$app',"runtime":{"state":"ready"}}}'
       EOF
       cat > bin/systemctl <<EOF
       #!${pkgs.runtimeShell}
       echo "systemctl \$*" >> $PWD/calls
-      [ "\$2" != stop ] || rm -f "$PWD/units/\$3"
+      case "\$2 \$3" in
+        "stop orca-server.service") rm -f "$PWD/units/\$3"; xargs -r kill < "$PWD/main" 2>/dev/null; rm -f "$PWD/main" ;;
+        stop*) rm -f "$PWD/units/\$3" ;;
+        "show orca-server.service") cat "$PWD/main" ;;
+        "start orca-server.service") "$PWD/bin/supervise" > /dev/null 2>&1 & echo \$! > "$PWD/main"; sleep 1 ;;
+      esac
+      EOF
+      cat > bin/supervise <<EOF
+      #!${pkgs.runtimeShell}
+      sleep 300 &
+      echo \$! > "$HOME/.config/orca/pid"
+      wait
+      EOF
+      cat > bin/busctl <<EOF
+      #!${pkgs.runtimeShell}
+      cat "$PWD/keyring"
       EOF
       cat > bin/systemd-run <<EOF
       #!${pkgs.runtimeShell}
@@ -137,6 +170,26 @@ in
       [ "$status" = 1 ] && [ ! -e "$state/owns-profile" ] && [ ! -e "$state/profile-before-takeover" ] || fail "takeover changes nothing when it cannot tell whether the app runs"
 
       rm "$HOME/.config/orca/pid" units/*
+      run takeover
+      [ "$status" = 0 ] && opened && [ -e "$state/owns-profile" ] || fail "takeover accepts a server that runs as a child of the service"
+      server=$(cat "$HOME/.config/orca/pid")
+      kill "$(cat main)"
+      [ -e "/proc/$server" ] || fail "the server outlives its supervisor in this test"
+      run quit-leftover
+      [ "$status" = 0 ] && [ ! -e "/proc/$server" ] || fail "quit-leftover stops a server without a supervisor"
+
+      export XDG_RUNTIME_DIR=$PWD
+      mkdir -p orca-server
+      echo "b true" > keyring
+      run note-keyring
+      [ -e orca-server/keyring-locked ] || fail "a start with a locked keyring is noted"
+      echo "b false" > keyring
+      run restart-after-unlock
+      grep -q "try-restart orca-server.service" calls || fail "an unlocked keyring restarts the server"
+      run note-keyring
+      [ ! -e orca-server/keyring-locked ] || fail "a start with an open keyring clears the note"
+      rm -r "$state/owns-profile" "$state/profile-before-takeover" "$HOME/.config/orca/pid" units/*
+
       printf '#!${pkgs.runtimeShell}\nexit 1\n' > bin/cp
       chmod +x bin/cp
       run takeover
