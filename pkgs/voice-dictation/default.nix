@@ -2,11 +2,11 @@
 
 rustPlatform.buildRustPackage rec {
   pname = "voice-dictation";
-  version = "0.8.0";
+  version = "0.9.1";
 
   src = fetchzip {
     url = "https://github.com/MasonRhodesDev/wayland-voice-dictation/archive/refs/tags/v${version}.tar.gz";
-    hash = "sha256-5gR/+qdHEt1YUZEP2GIu77ZpGR+ivOBwl+YNgKEHB48=";
+    hash = "sha256-Adm5EQyi6Wzg3ZngIKFDvp9tqMceW5wuG41hcB10cLw=";
   };
 
   cargoLock = {
