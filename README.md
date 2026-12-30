@@ -198,6 +198,14 @@ systemd-run --user --collect --unit orca-server-takeover ~/.local/bin/orca-serve
 
 It quits the app, copies the profile to `~/.local/state/orca-server/profile-before-takeover`, starts the service and opens a window connected to it. If the service does not answer within a minute, the app gets its profile back. `orca-server back` undoes a takeover later: it closes the window, stops the service and opens the app. The copy stays, and you move it away before the next takeover.
 
+The window has a profile of its own in `~/.config/orca-window`, and at first it shows only this machine's bots. To see the bots of another Orca server that the service knows, the window needs its own pairing with that server. `orca-server join` lists the servers that the window does not have yet, with the address to use for each. Orca issues a pairing only on the server itself, so run the command there and pipe its output into the window:
+
+```sh
+ssh <server> orca pair --address <address> --json | orca-server join "<server name>"
+```
+
+A server that the service reaches through SSH gets the local address of that tunnel, so it opens no port.
+
 The service runs Orca's Electron server, because its Node server serves no profile with saved SSH hosts and cannot read what the app sealed in the login keyring. After a boot the keyring stays locked until you log in. The server then starts without the sign-ins saved there, and restarts once when a graphical login opens the keyring within two minutes. A dotfiles switch never restarts the service, so a changed unit waits for its next start. After an update of the app, `systemctl --user restart orca-server` starts the new version. `systemctl --user stop orca-server` stops Orca without an alert.
 
 ## NixOS

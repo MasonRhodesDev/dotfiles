@@ -118,6 +118,24 @@ pair_window() {
   orca "$window_profile" environment add --name "$name" --pairing-code "$code" > /dev/null
 }
 
+servers() { orca "$1" environment list --json | jq -r '.result.environments[]? | [(.endpoints[0].endpoint | rtrimstr("/")), .name] | @tsv'; }
+
+servers_missing_in_window() {
+  local known
+  known=$(servers "$window_profile" | cut -f 1) || return
+  servers "$profile" | while IFS=$'\t' read -r address name; do
+    grep -qxF "$address" <<< "$known" || say "the window does not show the bots of \"$name\" yet. Run on that machine: orca pair --address $address --json. Pipe the output into: orca-server join \"$name\""
+  done
+}
+
+join() {
+  local code
+  if [ -z "${1:-}" ]; then servers_missing_in_window; return; fi
+  code=$(grep -o 'orca://pair[^"[:space:]]*' | head -n 1) || true
+  if [ -z "$code" ]; then say "no pairing link in the input"; return 1; fi
+  orca "$window_profile" environment add --name "$1" --pairing-code "$code" > /dev/null
+}
+
 entry_opens_window() {
   [ -f "$entry" ] || return 0
   [ -f "$state/orca-ide.desktop" ] || cp -p "$entry" "$state/orca-ide.desktop"
@@ -152,6 +170,7 @@ takeover() {
   trap - INT TERM HUP
   open_orca
   say "$unit.service owns the Orca profile now. The way back: orca-server back"
+  servers_missing_in_window || true
 }
 
 back() {
@@ -177,8 +196,9 @@ window() {
 case "${1:-}" in
   takeover | back) "$1" ;;
   window) shift; window "$@" ;;
+  join) join "${2:-}" ;;
   quit-leftover) quit_leftover ;;
   note-keyring) note_keyring ;;
   restart-after-unlock) restart_after_unlock ;;
-  *) say "usage: orca-server takeover | back | window [url]"; exit 64 ;;
+  *) say "usage: orca-server takeover | back | window [url] | join [server name]"; exit 64 ;;
 esac
