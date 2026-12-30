@@ -120,6 +120,10 @@ in
       ln -s "$copy/copy/resources/bin/orca-ide" "$HOME/.cache/orca/appimage/launcher/installed"
       cat > "$HOME/.local/bin/orca-ide" <<'EOF'
       #!${pkgs.runtimeShell}
+      case "$1 $2" in
+        "environment list") cat "$ORCA_USER_DATA_PATH/servers"; exit ;;
+        "environment add") echo "$ORCA_USER_DATA_PATH $*" >> "$HOME/added"; exit ;;
+      esac
       pid=$(cat "$ORCA_USER_DATA_PATH/pid" 2>/dev/null)
       [ "$pid" != unknown ] || exit 1
       if [ -n "$pid" ] && [ -e "/proc/$pid" ]; then app='{"running":true,"pid":'$pid'}'; else app='{"running":false,"pid":null}'; fi
@@ -171,9 +175,24 @@ in
       run takeover
       [ "$status" = 1 ] && [ ! -e "$state/owns-profile" ] && [ ! -e "$state/profile-before-takeover" ] || fail "takeover changes nothing when it cannot tell whether the app runs"
 
+      server() { echo '{"name":"'$1'","endpoints":[{"endpoint":"ws://'$2'"}]}'; }
+      echo '{"result":{"environments":['"$(server 'Known one' 127.0.0.1:4001/)","$(server 'New one' 127.0.0.1:4002/)"']}}' > "$HOME/.config/orca/servers"
+      echo '{"result":{"environments":['"$(server 'Other name' 127.0.0.1:4001)"']}}' > "$HOME/.config/orca-window/servers"
+
       rm "$HOME/.config/orca/pid"
       run takeover
       [ "$status" = 0 ] && opened && [ -e "$state/owns-profile" ] || fail "takeover accepts a server that runs as a child of the service"
+      grep -q 'orca pair --address ws://127.0.0.1:4002 --json.*orca-server join "New one"' said || fail "takeover names the server that the window does not know"
+      ! grep -q "Known one" said || fail "takeover is silent about a server that the window knows under another name"
+
+      rm "$HOME/.config/orca-window/servers"
+      run join
+      [ "$status" != 0 ] && ! grep -q "Known one" said || fail "join claims nothing about servers when the window's list cannot be read"
+      run join "New one" <<< '{"result":{"url":"orca://pair?code=link"}}'
+      [ "$status" = 0 ] && grep -qxF "$HOME/.config/orca-window environment add --name New one --pairing-code orca://pair?code=link" "$HOME/added" || fail "join gives the window the link from its input"
+      ! grep -q "code=link" said || fail "join does not print the link"
+      run join "New one" <<< "Permission denied"
+      [ "$status" = 1 ] && [ "$(grep -vc -- "--name $(uname -n) " "$HOME/added")" = 1 ] || fail "join adds nothing without a link"
       rm -r "$state/profile-before-takeover"
       run back
       [ "$status" = 0 ] && opened || fail "back opens the app although units of earlier windows are still loaded"
