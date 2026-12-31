@@ -18,7 +18,7 @@ let
         type = types.nullOr (types.attrsOf (types.attrsOf word));
         default = null;
         example = { "Default Applications"."x-scheme-handler/magnet" = "qbt-magnet.desktop"; };
-        description = "merge-ini only: keys by section that every switch sets, leaving every other line as it is, and removing a line it set before only while the line still holds what it set. text or source is the file it starts from when there is none. Several solutions can each set keys of the same file.";
+        description = "merge-ini only: keys by section that every switch sets, with \"\" for the lines before the first section, leaving every other line as it is, and removing a line it set before only while the line still holds what it set. text or source is the file it starts from when there is none. Several solutions can each set keys of the same file.";
       };
       adopt = mkOption {
         type = types.nullOr json.type;
@@ -48,7 +48,7 @@ let
       f.ini));
 
   iniNames = f: lib.all (name: builtins.match "[^]\t\n=[]+" name != null)
-    (lib.concatLists (lib.mapAttrsToList (section: keys: [ section ] ++ lib.attrNames keys) f.ini));
+    (lib.remove "" (lib.attrNames f.ini) ++ lib.concatMap lib.attrNames (lib.attrValues f.ini));
 
   valid = f:
     if f.strategy == "merge-ini" then
@@ -145,7 +145,8 @@ let
             echo "  ~/$rel: written, it does not exist yet"
           else
             ${pkgs.diffutils}/bin/diff "$dst" <(${iniMerged "dst" "src" "keys" "last"}) \
-              | sed -n "s|^< |  ~/$rel: removes the line |p; s|^> |  ~/$rel: adds the line |p"
+              | sed -n "s|^< |  ~/$rel: removes the line |p; s|^> |  ~/$rel: adds the line |p" \
+              | sed -E 's/((_authToken|_auth|_password)[ \t]*=[ \t]*)[^$ \t].*/\1(hidden)/'
           fi ;;
       esac
     }

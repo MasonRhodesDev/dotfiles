@@ -18,6 +18,7 @@ BEGIN {
   }
   while ((getline line < last) > 0) { split(line, f, "\t"); wrote[f[1], f[2]] = f[3] }
   section = ""
+  seen[section] = 1
 }
 
 /^[ \t]*\[[^]]*\][ \t]*$/ {
@@ -36,7 +37,7 @@ BEGIN {
 {
   flush()
   eq = index($0, "=")
-  if (section != "" && eq > 1 && $0 !~ /^[ \t]*[#;]/) {
+  if (eq > 1 && $0 !~ /^[ \t]*[#;]/) {
     key = substr($0, 1, eq - 1)
     gsub(/^[ \t]+|[ \t]+$/, "", key)
     value = substr($0, eq + 1)

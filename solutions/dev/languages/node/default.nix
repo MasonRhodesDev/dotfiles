@@ -14,13 +14,13 @@
     };
     home.file.".bashrc.d/node.bashrc" = lib.mkIf (lib.elem "bash" machine.enabled) { source = ./node.bashrc; };
     dotfiles.mutable.".npmrc" = {
-      strategy = "seed";
+      strategy = "merge-ini";
       mode = "0600";
       text = ''
         init-author-name=${identity.name}
         init-author-email=${if lib.elem "work-identity" machine.enabled then identity.emails.work else identity.emails.personal}
-        //npm.pkg.github.com/:_authToken=''${NODE_AUTH_TOKEN}
       '';
+      ini.""."//npm.pkg.github.com/:_authToken" = "\${NODE_AUTH_TOKEN}";
     };
   };
 
