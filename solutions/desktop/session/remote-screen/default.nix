@@ -7,6 +7,39 @@ let
       port = toString (settings.port or 5900);
       interface = settings.interface or "tailscale0";
       desktop = settings.desktop or { inherit (monitor) width height; };
+      template = lib.generators.toINI { } {
+        reframe = {
+          card = "";
+          inherit (monitor) connector;
+          rotation = 0;
+          desktop-width = desktop.width;
+          desktop-height = desktop.height;
+          monitor-x = monitor.x or 0;
+          monitor-y = monitor.y or 0;
+          default-width = monitor.width;
+          default-height = monitor.height;
+          resize = false;
+          share = false;
+          cursor = true;
+          wakeup = true;
+          wakeup-device = "keyboard";
+          damage = "cpu";
+          fps = 30;
+        };
+        xkb = {
+          rules = "";
+          model = "";
+          layout = settings.layout or "us";
+          variant = "";
+          options = "lv3:lsgt_switch";
+        };
+        vnc = {
+          ip = "127.0.0.1";
+          inherit port;
+          password = "";
+          backend = "libvncserver";
+        };
+      };
       reload = builtins.readFile ./reload;
       unit = text: { inherit text reload; };
     in
@@ -16,49 +49,16 @@ let
       distros = [ "arch" ];
       packages.arch = [ "reframe" ];
       files = {
-        "/etc/reframe/remote-screen.template" = {
-          text = lib.generators.toINI { } {
-            reframe = {
-              card = "";
-              inherit (monitor) connector;
-              rotation = 0;
-              desktop-width = desktop.width;
-              desktop-height = desktop.height;
-              monitor-x = monitor.x or 0;
-              monitor-y = monitor.y or 0;
-              default-width = monitor.width;
-              default-height = monitor.height;
-              resize = false;
-              share = false;
-              cursor = true;
-              wakeup = true;
-              wakeup-device = "keyboard";
-              damage = "cpu";
-              fps = 30;
-            };
-            xkb = {
-              rules = "";
-              model = "";
-              layout = settings.layout or "us";
-              variant = "";
-              options = "lv3:lsgt_switch";
-            };
-            vnc = {
-              ip = "127.0.0.1";
-              inherit port;
-              password = "";
-              backend = "libvncserver";
-            };
-          };
-          inherit reload;
-        };
+        "/etc/reframe/remote-screen.template" = unit template;
         ${program} = {
           text = builtins.readFile ./write-config;
           mode = "0755";
         };
         "/etc/systemd/system/reframe-server@remote-screen.service.d/config.conf" = unit ''
           [Service]
-          ExecStartPre=+${program}
+          ExecStartPre=+${program} ${builtins.hashString "sha256" template}
+          ExecStartPre=/usr/bin/grep -qxF ip=127.0.0.1 /etc/reframe/remote-screen.conf
+          ExecStartPre=/usr/bin/grep -q ^password=. /etc/reframe/remote-screen.conf
         '';
         "/etc/systemd/system/reframe-streamer@remote-screen.service.d/uinput.conf" = unit ''
           [Service]

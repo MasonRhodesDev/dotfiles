@@ -1,21 +1,50 @@
 #!/usr/bin/env bash
-set -euo pipefail
+{
+  set -euo pipefail
+  export LC_ALL=C
 
-template=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.template
-config=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.conf
+  wanted=$1
+  template=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.template
+  config=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.conf
+  new=$config.new
 
-password=
-if [ -e "$config" ]; then password=$(sed -n 's/^password=//p' "$config"); fi
-if [ -z "$password" ]; then
-  letters=$(head -c 256 /dev/urandom | base64 -w 0 | tr -d '+/=')
-  password=${letters:0:8}
-fi
+  stop() { echo "remote-screen: $1" >&2; exit 1; }
 
-umask 077
-while IFS= read -r line; do
-  if [ "$line" = password= ]; then line=password=$password; fi
-  printf '%s\n' "$line"
-done < "$template" > "$config.new"
-chown root:reframe "$config.new"
-chmod 0640 "$config.new"
-mv -f "$config.new" "$config"
+  complete() {
+    local line section='' ips=0 passwords=0
+    while IFS= read -r line; do
+      case $line in
+        '['*) section=$line ;;
+        ip=127.0.0.1) [ "$section" != '[vnc]' ] || ips=$((ips + 1)) ;;
+        ip=*) return 1 ;;
+        password=) return 1 ;;
+        password=*) [ "$section" != '[vnc]' ] || passwords=$((passwords + 1)) ;;
+      esac
+    done < "$1"
+    [ "$ips $passwords" = "1 1" ]
+  }
+
+  trap 'rm -f "$new"' EXIT
+  got=$(sha256sum < "$template") || stop "cannot read $template"
+  [ "${got%% *}" = "$wanted" ] || stop "$template is not what the last switch wrote. Run the root steps again"
+
+  password=
+  if [ -e "$config" ]; then password=$(sed -n 's/^password=//p' "$config"); fi
+  if [ -z "$password" ]; then
+    letters=$(head -c 256 /dev/urandom | base64 -w 0 | tr -d '+/=')
+    password=${letters:0:8}
+  fi
+  [[ $password =~ ^[]!-[^-~]+$ ]] || stop "the password in $config has a character that ReFrame may not read. Delete the file to get a new password"
+
+  umask 077
+  while IFS= read -r line; do
+    if [ "$line" = password= ]; then line=password=$password; fi
+    printf '%s\n' "$line"
+  done < "$template" > "$new"
+  complete "$new" || stop "the new config is not complete"
+  chown root:reframe "$new"
+  chmod 0640 "$new"
+  sync "$new"
+  mv -fT "$new" "$config"
+  exit 0
+}

@@ -35,8 +35,10 @@ pkgs.runCommand "remote-screen" { } ''
       [ "$1" != try-restart ] || [ -e "$FAKE/running" ] || exit 0
       [ "$1" != enable ] || [ ! -e "$FAKE/running" ] || exit 0
       rm -f "$FAKE/running"
-      before=$(sed -n 's/^ExecStartPre=+//p' "$DOTFILES_ROOT_PREFIX/etc/systemd/system/$server.d/config.conf")
-      ${pkgs.runtimeShell} "$DOTFILES_ROOT_PREFIX$before" || exit 1
+      while read -r before; do
+        before=$(sed "s|^+||; s|^/usr/bin/grep|grep|; s|^/usr/local|${pkgs.runtimeShell} $DOTFILES_ROOT_PREFIX/usr/local|; s| /etc/| $DOTFILES_ROOT_PREFIX/etc/|" <<< "$before")
+        $before || exit 1
+      done < <(sed -n 's/^ExecStartPre=//p' "$DOTFILES_ROOT_PREFIX/etc/systemd/system/$server.d/config.conf")
       touch "$FAKE/running"
       ;;
   esac
@@ -48,7 +50,8 @@ pkgs.runCommand "remote-screen" { } ''
   failures=0
   fail() { echo "FAIL $1"; failures=$((failures + 1)); }
   line() { grep -qxF -- "$2" "$1" || fail "no line '$2' in $1"; }
-  never_open() { [ ! -e "$FAKE/running" ] || [ -s "$config" ] || fail "$1: the server runs without its config"; }
+  safe() { grep -qxF ip=127.0.0.1 "$config" && grep -q '^password=.' "$config"; }
+  never_open() { [ ! -e "$FAKE/running" ] || safe || fail "$1: the server runs without a complete config"; }
   password() { sed -n 's/^password=//p' "$config"; }
 
   printf '#!/bin/sh\nexit 1\n' > "$FAKE/bin/chown"
@@ -80,6 +83,57 @@ pkgs.runCommand "remote-screen" { } ''
   line "$config" connector=DP-2
   [[ $(password) =~ ^[A-Za-z0-9]{8}$ && $(password) != "$first" ]] || fail "a deleted config comes back with a new password"
   never_open "a config deleted by hand"
+
+  template=$DOTFILES_ROOT_PREFIX/etc/reframe/remote-screen.template
+  server=reframe-server@remote-screen.service
+  cp "$template" whole
+  cp "$config" good
+  refuses() {
+    if systemctl restart "$server" > said 2>&1; then fail "$1: the server starts"; fi
+    never_open "$1"
+    [ ! -e "$config.new" ] || fail "$1: a part of a config is left"
+  }
+  damaged() {
+    refuses "$1"
+    cmp -s "$config" good || fail "$1: the good config is replaced"
+    rm "$config"
+    refuses "$1, with no config"
+    [ ! -e "$config" ] || fail "$1: an incomplete config is put in place"
+    cp good "$config"
+    cp whole "$template"
+  }
+  : > "$template"; damaged "an empty template"
+  sed '/^\[vnc\]$/,$d' whole > "$template"; damaged "a template cut off before [vnc]"
+  sed '/^password=$/,$d' whole > "$template"; damaged "a template cut off before the password"
+  sed '/^port=/,$d' whole > "$template"; damaged "a template cut off after the password"
+  rm "$template"; damaged "no template"
+
+  incomplete() {
+    before=$(cat "$config")
+    if ${pkgs.runtimeShell} ${./write-config} "$(sha256sum < "$template" | cut -d ' ' -f 1)" > said 2>&1; then fail "$1: write-config accepts it"; fi
+    [ "$(cat "$config")" = "$before" ] || fail "$1: the config is replaced"
+    cp whole "$template"
+    cp good "$config"
+  }
+  : > "$template"; incomplete "an empty template with its own checksum"
+  sed '/^\[vnc\]$/,$d' whole > "$template"; incomplete "a template without [vnc] with its own checksum"
+  sed '/^password=$/,$d' whole > "$template"; incomplete "a template without a password with its own checksum"
+  sed '/^ip=/d' whole > "$template"; incomplete "a template without an address with its own checksum"
+  sed 's/^ip=.*/ip=0.0.0.0/' whole > "$template"; incomplete "a template with an open address with its own checksum"
+  sed '/^\[vnc\]$/d' whole > "$template"; incomplete "a template with the address in another section"
+  echo password=second >> "$config"; incomplete "two passwords"
+  sed -i 's/^password=.*/password=a\\q/' "$config"; incomplete "a password with a backslash"
+
+  cp "$DOTFILES_ROOT_PREFIX/usr/local/libexec/dotfiles-remote-screen-config" program
+  : > "$DOTFILES_ROOT_PREFIX/usr/local/libexec/dotfiles-remote-screen-config"
+  : > "$config"
+  refuses "an empty program and an empty config"
+  cp program "$DOTFILES_ROOT_PREFIX/usr/local/libexec/dotfiles-remote-screen-config"
+
+  : > "$config"
+  systemctl restart "$server" || fail "an empty config is written again"
+  never_open "an empty config"
+  [ -e "$FAKE/running" ] || fail "the server starts again after the repair"
 
   line "$FAKE/calls" "enable --now remote-screen.socket"
   wanted=$DOTFILES_ROOT_PREFIX/etc/systemd/system/sys-subsystem-net-devices-tailscale0.device.wants/remote-screen.socket
