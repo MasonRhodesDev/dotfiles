@@ -7,6 +7,7 @@ local names = {}
 for name, number in pairs(types) do names[number] = name end
 
 local taps, timers, window, settled
+local remoteScreen = false
 local function newEvent(type, x, y, flags)
   local event = { type = type, x = x, y = y, flags = flags }
   function event:getType() return self.type end
@@ -61,7 +62,7 @@ local function setup()
     element = function() return element end,
     stopSettling = function() settled = settled + 1 end,
   }
-  local drag = dofile(dir .. "/drag.lua").new(windows, actions, { left = true, right = false }, function() return false end)
+  local drag = dofile(dir .. "/drag.lua").new(windows, actions, { left = true, right = false }, function() return false end, function() return remoteScreen end)
   drag.arm()
   return drag
 end
@@ -163,6 +164,22 @@ case("the other button during a resize", function()
   send("leftMouseUp", 470, 360)
   send("rightMouseUp", 470, 360)
 end, "leftMouseDown leftMouseUp")
+
+remoteScreen = true
+for _, button in ipairs({ "left", "right" }) do
+  case("a " .. button .. " drag in a remote screen", function()
+    send(button .. "MouseDown", 200, 200)
+    send(button .. "MouseDragged", 220, 200)
+    send(button .. "MouseUp", 220, 200)
+  end, ("%sMouseDown %sMouseDragged %sMouseUp"):gsub("%%s", button))
+end
+case("a move that reaches a remote screen before the button is up", function()
+  remoteScreen = false
+  send("leftMouseDown", 200, 200)
+  send("leftMouseDragged", 220, 200)
+  remoteScreen = true
+  send("leftMouseUp", 220, 200)
+end, "leftMouseDown+ctrl leftMouseDragged+ctrl leftMouseUp+ctrl")
 
 if failed > 0 then os.exit(1) end
 print("drag: clicks arrive whole, moves and resizes end, and a lost button up does not eat the next click")

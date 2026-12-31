@@ -3,7 +3,7 @@ local M = {}
 local CTRL = 0x40001
 local FRAME = 1 / 60
 
-function M.new(windows, actions, held, ignore)
+function M.new(windows, actions, held, ignore, inRemoteScreen)
   local types = hs.eventtap.event.types
   local gesture = windows.gesture(4)
   local drag = {}
@@ -127,7 +127,7 @@ function M.new(windows, actions, held, ignore)
       if not current or ignore(event) or (type == types.leftMouseUp) ~= (current.button == "left") then return false end
       return release(event)
     end
-    if not held.left or ignore(event) then return false end
+    if not held.left or ignore(event) or inRemoteScreen() then return false end
     local flags = event:getFlags()
     if not flags.cmd or held.right or flags.ctrl or flags.alt or flags.shift then return false end
     local button = type == types.leftMouseDown and "left" or "right"

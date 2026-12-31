@@ -48,6 +48,15 @@ for _, case in ipairs(cases.super) do
 
   engine = remap.new(config)
   expect(case.name .. ": in a terminal too", engine, with({ leftCmd = true, app = "net.kovidgoyal.kitty" }), case.what, case.arg)
+  for _, id in ipairs(config.remoteScreens) do
+    engine = remap.new(config)
+    expect(case.name .. ": goes to the remote screen " .. id, engine, with({ leftCmd = true, app = id }), "pass")
+    expect(case.name .. ": its repeat too", engine, with({ leftCmd = true, app = id, repeated = true }), "pass")
+    expect(case.name .. ": its key-up too", engine, with({ down = false, app = id }), "pass")
+    engine = remap.new(config)
+    engine:decide(with({ leftCmd = true }))
+    expect(case.name .. ": pressed before the remote screen came to the front, its key-up stays here", engine, with({ down = false, app = id }), letGo, letGoArg)
+  end
   engine = remap.new(config)
   expect(case.name .. ": right Cmd is a plain Cmd", engine, with({ rightCmd = true }), "pass")
   engine = remap.new(config)
@@ -69,6 +78,13 @@ expect("then C is a plain C", engine, press({ key = "c" }), "pass")
 expect("Ctrl+Shift+T is Cmd+Shift+T", engine, press({ key = "t", ctrl = true, shift = true }), "rewrite", { cmd = true, shift = true })
 for _, id in ipairs(config.terminals) do
   expect("Ctrl+C stays Ctrl+C in " .. id, remap.new(config), press({ key = "c", ctrl = true, app = id }), "pass")
+end
+assert(#config.remoteScreens > 0, "a remote screen app is known")
+for _, id in ipairs(config.remoteScreens) do
+  engine = remap.new(config)
+  expect("Ctrl+C stays Ctrl+C in " .. id, engine, press({ key = "c", ctrl = true, app = id }), "pass")
+  expect("its key-up too", engine, press({ key = "c", down = false, app = id }), "pass")
+  expect("Ctrl+Shift+T stays Ctrl+Shift+T in " .. id, remap.new(config), press({ key = "t", ctrl = true, shift = true, app = id }), "pass")
 end
 engine = remap.new(config)
 engine:decide(press({ key = "c", ctrl = true }))
@@ -153,6 +169,13 @@ for _, case in ipairs(cases.fn) do
   engine = remap.new(config)
   expect(case.name .. ": key held, then the modifiers: the repeat does nothing", engine, on({ repeated = true }), "swallow")
   expect(case.name .. ": in a terminal too", remap.new(config), on({ app = "net.kovidgoyal.kitty" }), case.what, case.arg)
+  for _, id in ipairs(config.remoteScreens) do
+    if case.ctrl then
+      expect(case.name .. ": goes to the remote screen " .. id, remap.new(config), on({ app = id }), "pass")
+    else
+      expect(case.name .. ": acts on the Mac in front of " .. id, remap.new(config), on({ app = id }), case.what, case.arg)
+    end
+  end
   if case.cmd then
     expect(case.name .. ": with right Cmd too", remap.new(config), on({ leftCmd = false, rightCmd = true }), case.what, case.arg)
     expect(case.name .. ": without Cmd it stays the Mac's key", remap.new(config), on({ leftCmd = false }), "pass")
