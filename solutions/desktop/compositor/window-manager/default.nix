@@ -37,9 +37,11 @@
       Unit = {
         Description = "Restart a portal that started before login, so that it finds Hyprland";
         After = [ "graphical-session.target" ];
+        PartOf = [ "graphical-session.target" ];
       };
       Service = {
         Type = "oneshot";
+        RemainAfterExit = true;
         ExecStart = "/usr/bin/env systemctl --user try-restart xdg-desktop-portal.service";
       };
       Install.WantedBy = [ "graphical-session.target" ];
