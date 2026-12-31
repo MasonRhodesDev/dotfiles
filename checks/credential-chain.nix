@@ -62,6 +62,7 @@ pkgs.runCommand "check-credential-chain" { } ''
     login) [ ! -e "$FAKE/infisical-refuses" ] && [ "''${INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET-}" = "client-$SENTINEL" ] && echo "itoken-$SENTINEL" ;;
     export)
       [ "''${INFISICAL_TOKEN-}" = "itoken-$SENTINEL" ] && [ ! -e "$FAKE/infisical-down" ] || exit 1
+      if [ -e "$FAKE/infisical-no-folder" ]; then echo "Message: Folder with path '/github' in environment 'example-env' was not found. Please ensure the environment slug and secret path is correct." >&2; exit 1; fi
       case " $* " in
         *" --path /github "*) [ -e "$FAKE/infisical-held" ] && printf '[{"key": "PACKAGES_TOKEN", "value": "infisical-%s"}]\n' "$SENTINEL" || echo '[]' ;;
         *) echo '[]' ;;
@@ -201,6 +202,10 @@ pkgs.runCommand "check-credential-chain" { } ''
   home infisical-down
   get ${infisical} no-vault github/packages-token
   manual "a failed export" "provider: could not read /github from Infisical"
+
+  home infisical-no-folder
+  get ${infisical} no-vault github/packages-token
+  manual "no folder in Infisical" "provider: Infisical has no PACKAGES_TOKEN in /github"
 
   machine_env_project() { printf '%s\n' INFISICAL_PROJECT_ID=machine-env-project INFISICAL_ENV=machine-env-env INFISICAL_PATH=/machine-env >> "$scratch/.config/infisical/machine.env"; }
   home infisical-held
