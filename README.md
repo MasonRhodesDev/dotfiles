@@ -79,13 +79,14 @@ The bootstrap installs Nix if it is missing, signs in to GitHub with an SSH key 
 
 ## Infisical projects and Nomad
 
-`private.infisical` names the one Infisical project whose keys the session env carries. On a machine with `secrets = "infisical"`, two more keys in the entry give its user commands that read from other projects when they run. Both work on Linux and macOS, are installed by home-manager for that user only, and do nothing when the entry leaves them out.
+`private.infisical` names the one Infisical project whose keys the session env carries. On a machine with `secrets = "infisical"`, more keys in the entry read from other projects. They work on Linux and macOS, are installed by home-manager for that user only, and do nothing when the entry leaves them out.
 
 ```nix
 private.infisicalProjects.<alias> = {
   projectId = "<project id>";
   environment = "<environment slug>";
 };
+private.infisicalCredentials."github/packages-token" = "<alias>";
 private.nomad = {
   address = "http://nomad.example.com:4646";
   token = { project = "<alias>"; path = "/<folder>"; key = "<secret name>"; };
@@ -96,6 +97,7 @@ private.nomad = {
 |--------|----|
 | `private.infisicalProjects.<alias>.projectId`, `.environment` | the project and the environment slug |
 | `private.infisicalProjects.<alias>.path` | the folder to read when the command names none. Optional, `/` by default. |
+| `private.infisicalCredentials."<credential>"` | the alias of the project that holds a credential the flake declares, for a secret several machines share. The folder and name stay the same: `github/packages-token` is `PACKAGES_TOKEN` in `/github`. Optional, the project in `private.infisical` by default. |
 | `private.nomad.address` | the Nomad API address, used when `NOMAD_ADDR` is unset or empty |
 | `private.nomad.token.project`, `.key` | the alias and the secret that holds the Nomad token |
 | `private.nomad.token.path` | the folder that holds the secret. Optional, the alias's path by default. |

@@ -1,4 +1,4 @@
-{ lib, pkgs, stub, evalHome }:
+{ dot, lib, pkgs, stub, evalHome }:
 let
   tool = config: "${config.dotfiles.credential}/bin/dotfiles-credential";
   vault = store: (evalHome {
@@ -10,6 +10,13 @@ let
       }
     ];
   }).config;
+
+  laptop = import ../private-stub/machines/stub-work-laptop.nix;
+  placedIn = alias: (dot.machineFrom (import ../private-stub/identity.nix) "placed" "placed" (laptop // {
+    private = laptop.private // { infisicalCredentials."github/packages-token" = alias; };
+  })).configuration.config;
+  placed = placedIn "example-shared";
+  misplaced = placedIn "example-typo";
 
   infisical = tool stub.stub-work-laptop.configuration.config;
   bitwarden = tool stub.stub-bitwarden-server.configuration.config;
@@ -202,6 +209,18 @@ pkgs.runCommand "check-credential-chain" { } ''
   home infisical-down
   get ${infisical} no-vault github/packages-token
   manual "a failed export" "provider: could not read /github from Infisical"
+
+  home infisical-held
+  get ${tool placed} no-vault github/packages-token
+  answered infisical "a credential the entry places in another project"
+  grep -q -- '--projectId example-shared-project --env example-shared-env --path /github' "$log/argv" || fail "a credential the entry places in another project is read from that project"
+  ! grep -q -- '--projectId example-project ' "$log/argv" || fail "a credential the entry places in another project is not asked for in the machine's own"
+  rm -rf "$log" && mkdir -p "$log"
+  has=$(cd "$scratch" && env -i HOME="$scratch" LOG="$log" FAKE="$fake" SENTINEL="$sentinel" PATH="$fakes/no-vault:${pkgs.coreutils}/bin" ${placed.dotfiles.credentialProvider.has} github/packages-token fixture/elsewhere)
+  [ "$has" = github/packages-token ] || fail "presence finds the credential the entry places in another project"
+  grep -q -- '--projectId example-shared-project --env example-shared-env --path /github' "$log/argv" && grep -q -- '--projectId example-project --env example-env --path /fixture' "$log/argv" \
+    || fail "presence asks each credential's own project"
+  [ ${toString (lib.length (lib.filter (lib.hasInfix "example-typo") misplaced.dotfiles.warnings))} = 1 ] || fail "a project no alias defines gives a warning"
 
   home infisical-no-folder
   get ${infisical} no-vault github/packages-token
