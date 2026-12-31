@@ -31,6 +31,10 @@ let
     "a host that starts with a reserved domain" = { line = "bob@${z}example.com.evil.io"; };
     "a host that ends like a reserved domain" = { line = "bob@${z}notexample.com"; };
 
+    "an address at a host under a domain named like a unit type" = { line = "quentin@${z}mail.service.io"; };
+    "an address at a host that starts like a unit name" = { line = "quentin@${z}corp.services"; };
+    "an address next to a unit name" = { line = "reframe@${z}screen.socket quentin@${z}corp.io"; };
+
     "a 10/8 address" = { line = "server 10.${z}20.30.40"; };
     "a 172.16/12 address" = { line = "172.${z}31.5.4"; };
     "an address next to Docker's bridge" = { line = "172.${z}17.0.2"; };
@@ -59,6 +63,7 @@ let
     "this flake's own modules/home directory" = { line = "see modules/home/${z}guard.nix"; };
     "a home directory with no name" = { line = "/home/${z}$USER and /home/${z}<name>"; };
     "example mailboxes" = { line = "alex@${z}example.invalid alex@${z}work.example.org bob@${z}example.com"; };
+    "instances of systemd units" = { line = "systemctl restart reframe-server@${z}remote-screen.service reframe@${z}remote-screen.socket."; };
     "an SSH remote at github.com" = { line = "git@${z}github.com:example-org/repo.git ssh://git@${z}github.com/example-org/repo"; };
     "public and loopback addresses" = { line = "127.${z}0.0.1 192.${z}0.2.10 172.${z}32.0.1 100.${z}128.0.1 8.${z}8.8.8"; };
     "Docker's default bridge address" = { line = "DNSStubListenerExtra=172.${z}17.0.1"; };

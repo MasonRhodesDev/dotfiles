@@ -81,6 +81,7 @@ records | owner=$owner terms=$terms awk '
       domain = tolower(substr(token, at + 1))
       if (domain !~ /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z]+$/) continue
       if (domain ~ /^([a-z0-9-]+\.)*example\.(com|org|net)$/ || domain ~ /\.(invalid|example|test)$/) continue
+      if (domain ~ /^[a-z0-9-]+\.(service|socket)$/) continue
       if (mailbox == "git" && domain == "github.com" && (after == ":" || after == "/")) continue
       report("email address")
     }
