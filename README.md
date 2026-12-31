@@ -165,7 +165,7 @@ private.remoteScreen = {
 | `private.remoteScreen.desktop` | the size of all monitors together. Optional, the size of `monitor` by default. |
 | `private.remoteScreen.layout` | the keyboard layout. Optional, `us` by default. |
 
-`reframe` is in the AUR and in no repository of the distro, so install it before the switch. The first switch makes a random password and later ones keep it. To read it, run `sudo grep '^password=' /etc/reframe/remote-screen.conf`. VNC does not encrypt the picture or the keys, so use an interface that does, such as a tailnet.
+`reframe` is in the AUR and in no repository of the distro, so install it before the switch. The first switch makes a random password and later ones keep it. To read it, run `sudo grep '^password=' /etc/reframe/remote-screen.conf`. To get a new one, delete that file and run `sudo systemctl restart reframe-server@remote-screen.service`. The server writes its config again each time it starts, and it does not start when that fails. VNC does not encrypt the picture or the keys, so use an interface that does, such as a tailnet.
 
 ## Agents without the session secrets
 

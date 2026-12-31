@@ -1,0 +1,12 @@
+etc=${DOTFILES_ROOT_PREFIX:-}/etc
+
+if [ -e "$etc/reframe/remote-screen.template" ]; then
+  systemctl daemon-reload
+  systemctl try-restart reframe-streamer@remote-screen.service reframe-server@remote-screen.service remote-screen.socket
+else
+  systemctl stop remote-screen.socket remote-screen.service
+  rm -f "$etc"/systemd/system/sys-subsystem-net-devices-*.device.wants/remote-screen.socket
+  systemctl disable --now reframe-server@remote-screen.service reframe@remote-screen.socket
+  rm -f "$etc/reframe/remote-screen.conf"
+  systemctl daemon-reload
+fi

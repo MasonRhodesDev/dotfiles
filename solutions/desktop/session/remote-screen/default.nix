@@ -1,4 +1,5 @@
 let
+  program = "/usr/local/libexec/dotfiles-remote-screen-config";
   root = { lib, machine, ... }:
     let
       settings = machine.private.remoteScreen or null;
@@ -6,7 +7,8 @@ let
       port = toString (settings.port or 5900);
       interface = settings.interface or "tailscale0";
       desktop = settings.desktop or { inherit (monitor) width height; };
-      unit = text: { inherit text; reload = builtins.readFile ./reload-port; };
+      reload = builtins.readFile ./reload;
+      unit = text: { inherit text reload; };
     in
     if settings == null then { }
     else if clients == [ ] then throw "private.remoteScreen.clients is empty, so no machine could open the remote screen"
@@ -48,8 +50,16 @@ let
               backend = "libvncserver";
             };
           };
-          reload = builtins.readFile ./write-config;
+          inherit reload;
         };
+        ${program} = {
+          text = builtins.readFile ./write-config;
+          mode = "0755";
+        };
+        "/etc/systemd/system/reframe-server@remote-screen.service.d/config.conf" = unit ''
+          [Service]
+          ExecStartPre=+${program}
+        '';
         "/etc/systemd/system/reframe-streamer@remote-screen.service.d/uinput.conf" = unit ''
           [Service]
           CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_OVERRIDE
@@ -83,7 +93,10 @@ let
         '';
       };
       units = [ "reframe@remote-screen.socket" "reframe-server@remote-screen.service" ];
-      script = "systemctl enable --now remote-screen.socket";
+      script = ''
+        [ -e "''${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.conf" ] || systemctl restart reframe-server@remote-screen.service
+        systemctl enable --now remote-screen.socket
+      '';
     };
 in
 {

@@ -1,10 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 template=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.template
 config=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.conf
-
-if [ ! -e "$template" ]; then
-  rm -f "$config"
-  exit 0
-fi
 
 password=
 if [ -e "$config" ]; then password=$(sed -n 's/^password=//p' "$config"); fi
@@ -21,4 +19,3 @@ done < "$template" > "$config.new"
 chown root:reframe "$config.new"
 chmod 0640 "$config.new"
 mv -f "$config.new" "$config"
-systemctl try-restart reframe-streamer@remote-screen.service reframe-server@remote-screen.service
