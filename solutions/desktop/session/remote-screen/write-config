@@ -1,0 +1,24 @@
+template=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.template
+config=${DOTFILES_ROOT_PREFIX:-}/etc/reframe/remote-screen.conf
+
+if [ ! -e "$template" ]; then
+  rm -f "$config"
+  exit 0
+fi
+
+password=
+if [ -e "$config" ]; then password=$(sed -n 's/^password=//p' "$config"); fi
+if [ -z "$password" ]; then
+  letters=$(head -c 256 /dev/urandom | base64 -w 0 | tr -d '+/=')
+  password=${letters:0:8}
+fi
+
+umask 077
+while IFS= read -r line; do
+  if [ "$line" = password= ]; then line=password=$password; fi
+  printf '%s\n' "$line"
+done < "$template" > "$config.new"
+chown root:reframe "$config.new"
+chmod 0640 "$config.new"
+mv -f "$config.new" "$config"
+systemctl try-restart reframe-streamer@remote-screen.service reframe-server@remote-screen.service

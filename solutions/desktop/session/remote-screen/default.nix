@@ -1,0 +1,108 @@
+let
+  root = { lib, machine, ... }:
+    let
+      settings = machine.private.remoteScreen or null;
+      inherit (settings) address clients monitor;
+      port = toString (settings.port or 5900);
+      interface = settings.interface or "tailscale0";
+      desktop = settings.desktop or { inherit (monitor) width height; };
+      unit = text: { inherit text; reload = builtins.readFile ./reload-port; };
+    in
+    if settings == null then { }
+    else if clients == [ ] then throw "private.remoteScreen.clients is empty, so no machine could open the remote screen"
+    else {
+      distros = [ "arch" ];
+      packages.arch = [ "reframe" ];
+      files = {
+        "/etc/reframe/remote-screen.template" = {
+          text = lib.generators.toINI { } {
+            reframe = {
+              card = "";
+              inherit (monitor) connector;
+              rotation = 0;
+              desktop-width = desktop.width;
+              desktop-height = desktop.height;
+              monitor-x = monitor.x or 0;
+              monitor-y = monitor.y or 0;
+              default-width = monitor.width;
+              default-height = monitor.height;
+              resize = false;
+              share = false;
+              cursor = true;
+              wakeup = true;
+              wakeup-device = "keyboard";
+              damage = "cpu";
+              fps = 30;
+            };
+            xkb = {
+              rules = "";
+              model = "";
+              layout = settings.layout or "us";
+              variant = "";
+              options = "lv3:lsgt_switch";
+            };
+            vnc = {
+              ip = "127.0.0.1";
+              inherit port;
+              password = "";
+              backend = "libvncserver";
+            };
+          };
+          reload = builtins.readFile ./write-config;
+        };
+        "/etc/systemd/system/reframe-streamer@remote-screen.service.d/uinput.conf" = unit ''
+          [Service]
+          CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_OVERRIDE
+        '';
+        "/etc/systemd/system/remote-screen.socket" = unit ''
+          [Unit]
+          Description=Remote screen for the machines that may open it
+
+          [Socket]
+          ListenStream=${address}:${port}
+          FreeBind=yes
+          BindToDevice=${interface}
+          IPAddressDeny=any
+          IPAddressAllow=${toString clients}
+
+          [Install]
+          WantedBy=sys-subsystem-net-devices-${interface}.device
+        '';
+        "/etc/systemd/system/remote-screen.service" = unit ''
+          [Unit]
+          Description=Pass the remote screen port to ReFrame on loopback
+          Requires=remote-screen.socket
+          After=remote-screen.socket reframe-server@remote-screen.service
+
+          [Service]
+          ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:${port}
+          DynamicUser=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          NoNewPrivileges=yes
+        '';
+      };
+      units = [ "reframe@remote-screen.socket" "reframe-server@remote-screen.service" ];
+      script = "systemctl enable --now remote-screen.socket";
+    };
+in
+{
+  name = "Remote screen";
+  description = "Arch: the VNC server ReFrame, which shows the login screen and the lock screen too. It listens on loopback, and a socket on one network interface passes on the listed machines only. Inert without private.remoteScreen.";
+  platforms = [ "linux" ];
+
+  linux.root = root;
+
+  linux.home = { lib, machine, ... }: lib.mkIf (machine.private ? remoteScreen) {
+    xdg.configFile."autostart/reframe-session.desktop".text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=ReFrame session
+      Hidden=true
+    '';
+  };
+
+  checks = { pkgs, evalHome, ... }: {
+    remote-screen = import ./check.nix { inherit pkgs evalHome root; };
+  };
+}

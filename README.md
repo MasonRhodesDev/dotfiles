@@ -142,6 +142,31 @@ The server decides what the key may do, so give the key a forced command there. 
 | `rsync --server ... . current/` | receives the files. The client deletes what is gone from the source, so add `--backup` and `--backup-dir` here to keep deleted and changed files. |
 | `report copy ok`, `report copy failed`, `report verify ok`, `report verify failed` | records the result. Raise the alert on the server, by the age of the last good copy, so that it also notices a copy that never ran. |
 
+## The screen of a desktop from another machine
+
+On an Arch desktop, `private.remoteScreen` runs the VNC server [ReFrame](https://reframe.alynx.one/), which shows the login screen and the lock screen too. Without the option, nothing is installed.
+
+```nix
+private.remoteScreen = {
+  address = "192.0.2.10";
+  clients = [ "192.0.2.20" ];
+  monitor = { connector = "DP-1"; x = 1920; y = 0; width = 2560; height = 1440; };
+  desktop = { width = 4480; height = 1440; };
+};
+```
+
+| Option | Is |
+|--------|----|
+| `private.remoteScreen.address` | the address of this machine that the port opens on |
+| `private.remoteScreen.clients` | the addresses that may connect. Every other one is dropped. |
+| `private.remoteScreen.interface` | the network interface of the port. Optional, `tailscale0` by default. |
+| `private.remoteScreen.port` | the port. Optional, 5900 by default. |
+| `private.remoteScreen.monitor` | the monitor to show: its connector from `/sys/class/drm`, its size, and its position in the whole desktop, 0 by default |
+| `private.remoteScreen.desktop` | the size of all monitors together. Optional, the size of `monitor` by default. |
+| `private.remoteScreen.layout` | the keyboard layout. Optional, `us` by default. |
+
+`reframe` is in the AUR and in no repository of the distro, so install it before the switch. The first switch makes a random password and later ones keep it. To read it, run `sudo grep '^password=' /etc/reframe/remote-screen.conf`. VNC does not encrypt the picture or the keys, so use an interface that does, such as a tailnet.
+
 ## Agents without the session secrets
 
 By default every bash loads the session env, and so do the agents that start from one. `private.agentsNameSecrets = true` in a machine's entry keeps it from them:
