@@ -37,4 +37,12 @@ in
     [ -n "$token" ] || fail "Infisical refused the login or could not be reached (offline, or the identity in $credentials is wrong)"
     printf '%s\n' "$token"
   '';
+
+  readFolder = pkgs.writeScript "infisical-folder" ''
+    #!${pkgs.runtimeShell} -p
+    set +x
+    { said=$(${pkgs.coreutils}/bin/timeout 30 infisical export --format=json --silent --projectId "$1" --env "$2" --path "$3" 2>&1 >&3); } 3>&1 && exit 0
+    case $said in *"Folder with path '$3'"*"was not found"*) echo '[]'; exit 0 ;; esac
+    exit 1
+  '';
 }

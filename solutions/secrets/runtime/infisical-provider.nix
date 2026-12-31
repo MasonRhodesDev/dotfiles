@@ -31,8 +31,7 @@
             asked[$folder]=1
             keys=$(
               set -o pipefail
-              INFISICAL_TOKEN=$token ${pkgs.coreutils}/bin/timeout 30 \
-                infisical export --format=json --silent --projectId "$project" --env "$environment" --path "$folder" 2> /dev/null \
+              INFISICAL_TOKEN=$token ${infisical.readFolder} "$project" "$environment" "$folder" \
                 | ${pkgs.jq}/bin/jq -r '[.[] | select(((.value // .secretValue) // "") != "") | (.key // .secretKey)] | .[]' 2> /dev/null
             ) || { echo "could not read $folder from Infisical (offline, or the identity cannot see it)" >&2; exit 3; }
             while IFS= read -r found; do [ -z "$found" ] || held["$folder/$found"]=1; done <<< "$keys"
@@ -53,8 +52,7 @@
           || fail "no Infisical project for this machine (private.infisical.projectId and .environment in its entry)"
         token=$(${infisical.login}) || exit 3
 
-        INFISICAL_TOKEN=$token ${pkgs.coreutils}/bin/timeout 30 \
-          infisical export --format=json --silent --projectId "$project" --env "$environment" --path "$folder" 2> /dev/null \
+        INFISICAL_TOKEN=$token ${infisical.readFolder} "$project" "$environment" "$folder" \
           | ${pkgs.jq}/bin/jq -je --arg k "$key" 'first(.[] | select((.key // .secretKey) == $k) | (.value // .secretValue) | select(. != ""))' 2> /dev/null
         read -r fetched found <<< "''${PIPESTATUS[*]}"
         [ "$fetched" = 0 ] || fail "could not read $folder from Infisical (offline, or the identity cannot see it)"
