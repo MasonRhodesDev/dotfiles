@@ -320,6 +320,33 @@ A timer starts the `auto-apply` service, and every `interval` (5 minutes) the se
 
 The owner's home on the same machine still changes only with `dot switch`.
 
+### Builds that wait for the disk
+
+On a machine with a spinning disk, `diskPriority` makes builds wait for the disk while login sessions and agents use it:
+
+```nix
+dotfiles.nixos.diskPriority.enable = true;
+users.users.<ci user>.uid = 1001;
+```
+
+Disk weights (`IOWeight`) do nothing under the kernel's default scheduler, `mq-deadline`. The option switches every spinning disk to `bfq`, which follows them, and leaves SSDs alone. Weights only compare groups with the same parent, so it sets one wherever builds and the rest part ways:
+
+| Group | Weight in `bfq` | Next to |
+|-------|-----------------|---------|
+| `builds.slice`, with the Nix daemon and `auto-apply` | 10 | `user.slice` and `system.slice`, 100 each |
+| the CI user's slice, with the runners | 10 | the owner's slice, 100 |
+| a login session, with all it started | 1000 | the owner's user services, 100 |
+
+A weight is a share and not a limit, so a build still gets the whole disk when nobody else wants it. A build started inside a login session ranks with that session. To rank one behind the agents, start it in a scope of its own with a low weight:
+
+```sh
+systemd-run --user --scope -p IOWeight=10 -- <command>
+```
+
+An agent in its own scope has 100, so such a build gets a tenth of its share. The CI user's slice is named after its uid, so the uid must be set, and evaluation fails without it. Writes that the filesystem's journal makes for everybody have no rank, so a `sync` can still wait for a build.
+
+On a switch, the weights apply at once to slices and login sessions, and to scopes of a user's systemd that start after it. The Nix daemon restarts to move into its slice. A switch to a system without the option puts the disks back on `mq-deadline`.
+
 ## dot
 
 ```sh

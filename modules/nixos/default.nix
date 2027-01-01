@@ -13,6 +13,7 @@ in
     ./github-runners
     ./owner-user.nix
     ./auto-apply
+    ./disk-priority.nix
     ./android-emulator
   ];
 

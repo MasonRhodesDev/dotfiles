@@ -141,6 +141,8 @@ fromSolutions // machineChecks // {
 
   auto-apply-key = import ./auto-apply-key.nix { inherit pkgs; };
 
+  disk-priority = import ./disk-priority.nix { inherit inputs lib pkgs; };
+
   infisical-consumers = import ./infisical-consumers.nix { inherit lib pkgs stub; };
 
   infisical-projects = import ./infisical-projects.nix { inherit dot lib pkgs stub; };
