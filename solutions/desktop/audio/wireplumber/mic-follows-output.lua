@@ -12,7 +12,7 @@ local nodes = ObjectManager {
   Interest { type = "node", Constraint { "media.class", "c", "Audio/Sink", "Audio/Source", "Audio/Source/Virtual" } }
 }
 local devices = ObjectManager { Interest { type = "device" } }
-local metadatas = ObjectManager {
+metadatas = ObjectManager {
   Interest { type = "metadata", Constraint { "metadata.name", "=", "default" } }
 }
 
