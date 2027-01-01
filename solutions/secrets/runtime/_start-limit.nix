@@ -2,12 +2,17 @@
 pkgs.writeScript "infisical-start-limit" ''
   #!${pkgs.runtimeShell} -p
   set +x
-  infisical=$1
-  while [ "$SECONDS" -lt 30 ]; do
-    kill -0 "$infisical" 2> /dev/null || exit 0
-    while read -r process parent; do
-      if [ "$parent" = "$infisical" ] && [ "$process" != "$$" ]; then exit 0; fi
-    done < <(${pkgs.unixtools.ps}/bin/ps -A -o pid=,ppid=)
+  infisical=$1 child= since=0
+  while :; do
+    running= found=
+    while read -r process parent state; do
+      if [ "$process" = "$infisical" ] && [ "''${state:0:1}" != Z ]; then running=1; fi
+      if [ "$parent" = "$infisical" ] && [ "$process" != "$$" ]; then found=$process; fi
+    done < <(${pkgs.unixtools.ps}/bin/ps -A -o pid=,ppid=,stat=)
+    [ -n "$running" ] || exit 0
+    if [ "$found" != "$child" ]; then child=$found since=$SECONDS; fi
+    if [ -n "$child" ] && [ $((SECONDS - since)) -ge 3 ]; then exit 0; fi
+    if [ -z "$child" ] && [ "$SECONDS" -ge 30 ]; then break; fi
     ${pkgs.coreutils}/bin/sleep 0.2
   done
   echo "Infisical did not answer within 30 seconds, so the command was not started" >&2
