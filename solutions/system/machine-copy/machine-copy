@@ -116,6 +116,8 @@ class Copy:
                 raise CopyStopped(f"the path {path} holds ..")
 
     def removed_link(self, source, target):
+        if ".." in target.relative_to(self.new).parts:
+            raise CopyStopped(f"{source} leads out of the copy")
         link = link_on_the_way(self.new, target)
         if link:
             link.unlink()
@@ -133,7 +135,11 @@ class Copy:
         found = self.remote(["find", parent, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-printf", r"%f\0"])
         if found.returncode != 0:
             raise CopyStopped(f"cannot list {parent}: {found.stderr.decode().strip()[-200:]}")
-        return sorted(name for name in found.stdout.decode().split("\0") if name)
+        names = sorted(name for name in found.stdout.decode().split("\0") if name)
+        for name in names:
+            if name in (".", "..") or "/" in name:
+                raise CopyStopped(f"{parent} lists {name!r}, which is no folder name")
+        return names
 
     def files(self, source, excludes=(), always=()):
         self.need_room()

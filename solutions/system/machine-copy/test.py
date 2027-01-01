@@ -16,12 +16,17 @@ base.joinpath("bin").mkdir()
 ssh = base / "bin/ssh"
 ssh.write_text(
     f"""#!{sys.executable}
-import os, sys
+import json, os, sys
 arguments = sys.argv[1:]
 while arguments[0] == "-o":
     arguments = arguments[2:]
 if os.path.exists({str(base / "offline")!r}):
     sys.exit(255)
+if os.path.exists({str(base / "false-names")!r}):
+    for parent, names in json.load(open({str(base / "false-names")!r})).items():
+        if f" find {{parent}} " in arguments[-1]:
+            sys.stdout.write("".join(name + chr(0) for name in names))
+            sys.exit(0)
 os.environ["HOME"] = {str(home)!r}
 os.environ.pop("XDG_RUNTIME_DIR", None)
 os.chdir({str(home)!r})
@@ -335,6 +340,30 @@ time.sleep(1)
 outcome = run("copy", parts=whole_home)
 expect("a link in the place of a copied database fails the copy", (outcome.returncode, "took its place" in (root / "result.json").read_text()), (1, True))
 theirs.unlink()
+
+taken = root / "taken"
+taken.mkdir()
+(taken / "file").write_text("mine")
+(base / "taken").mkdir()
+(base / "taken/file").write_text("from the other machine")
+false_names = base / "false-names"
+for parent in ("repos", "spaces"):
+    for name in ("../../taken", "..", ".", "tool/.git", "/taken"):
+        false_names.write_text(json.dumps({parent: [name]}))
+        time.sleep(1)
+        outcome = run("copy")
+        expect(f"the false folder name {name} in {parent} stops the copy", (outcome.returncode, "is no folder name" in outcome.stdout), (1, True))
+        expect("and the folder outside stays", [(file.name, file.read_text()) for file in taken.iterdir()], [("file", "mine")])
+false_names.unlink()
+
+job = parts["Copy"](settings)
+for what, write in (("files", lambda: job.files("repos/../../taken")), ("a database", lambda: job.database("../../taken/state.db")), ("a bundle", lambda: job.fresh_file("repo", job.new / "unpushed/../../taken/tool.bundle"))):
+    try:
+        write()
+        refused = False
+    except parts["CopyStopped"]:
+        refused = True
+    expect(f"the writer of {what} refuses a target outside by itself", (refused, [file.name for file in taken.iterdir()]), (True, ["file"]))
 
 for key, value in (("repos", ["app/../repos"]), ("each", ["../source/spaces"]), ("databases", ["app/../app/state.db"]), ("parts", [{"path": "../source/app"}])):
     time.sleep(1)
