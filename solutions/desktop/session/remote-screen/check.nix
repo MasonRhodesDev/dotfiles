@@ -13,6 +13,7 @@ let
   program = remoteScreen: "${(built remoteScreen).rootApplyScratch}/bin/dotfiles-root-apply";
   given = program { remoteScreen = settings; };
   moved = program { remoteScreen = settings // { monitor = settings.monitor // { connector = "DP-2"; }; }; };
+  apple = program { remoteScreen = settings // { appleKeys = true; }; };
   without = program { };
   refused = builtins.tryEval (builtins.deepSeq (root { inherit lib; machine.private.remoteScreen = settings // { clients = [ ]; }; }) true);
 in
@@ -77,6 +78,28 @@ pkgs.runCommand "remote-screen" { } ''
   ${moved} > said 2>&1 || { cat said; fail "a changed monitor"; }
   line "$config" connector=DP-2
   [ "$(password)" = "$first" ] || fail "a change keeps the password"
+
+  xkb=$DOTFILES_ROOT_PREFIX/etc/xkb
+  setting() { sed -n "s/^$1=//p" "$config"; }
+  types() {
+    XKB_CONFIG_EXTRA_PATH=$xkb ${pkgs.libxkbcommon}/bin/xkbcli how-to-type --keysym "$1" \
+      --rules "$(setting rules)" --layout "$(setting layout)" --options "$(setting options)" > typed 2>&1 || { cat typed; fail "no keymap for $1"; }
+    awk '/^[0-9]+ .* 1 +\[ \]$/ { print $2 }' typed
+  }
+  arrives() { [ "$(types "$1")" = "$2" ] || { cat typed; fail "$3: $1 is not $2 but '$(types "$1")'"; }; }
+  arrives Alt_L LALT "without appleKeys"
+  [ ! -e "$xkb/rules/remote-screen" ] || fail "without appleKeys there is no keymap file"
+
+  ${apple} > said 2>&1 || { cat said; fail "appleKeys"; }
+  arrives Alt_L LWIN "appleKeys, Cmd"
+  arrives Meta_L LALT "appleKeys, Option"
+  arrives Control_L LCTL "appleKeys, Ctrl"
+  arrives l AC09 "appleKeys, a letter"
+  [ "$(password)" = "$first" ] || fail "appleKeys keeps the password"
+
+  ${moved} > said 2>&1 || { cat said; fail "appleKeys taken away"; }
+  [ ! -e "$xkb/rules/remote-screen" ] && [ ! -e "$xkb/symbols/remote-screen" ] || fail "taking appleKeys away removes its keymap"
+  arrives Alt_L LALT "appleKeys taken away"
 
   rm "$config"
   ${moved} > said 2>&1 || { cat said; fail "a config deleted by hand"; }

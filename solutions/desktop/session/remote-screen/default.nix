@@ -7,6 +7,7 @@ let
       port = toString (settings.port or 5900);
       interface = settings.interface or "tailscale0";
       desktop = settings.desktop or { inherit (monitor) width height; };
+      appleKeys = settings.appleKeys or false;
       template = lib.generators.toINI { } {
         reframe = {
           card = "";
@@ -27,11 +28,11 @@ let
           fps = 30;
         };
         xkb = {
-          rules = "";
+          rules = lib.optionalString appleKeys "remote-screen";
           model = "";
           layout = settings.layout or "us";
           variant = "";
-          options = "lv3:lsgt_switch";
+          options = "lv3:lsgt_switch" + lib.optionalString appleKeys ",remote-screen:apple";
         };
         vnc = {
           ip = "127.0.0.1";
@@ -90,6 +91,20 @@ let
           ProtectSystem=strict
           ProtectHome=yes
           NoNewPrivileges=yes
+        '';
+      } // lib.optionalAttrs appleKeys {
+        "/etc/xkb/rules/remote-screen" = unit ''
+          ! include %S/evdev
+
+          ! option = symbols
+            remote-screen:apple = +remote-screen(apple)
+        '';
+        "/etc/xkb/symbols/remote-screen" = unit ''
+          partial modifier_keys
+          xkb_symbols "apple" {
+              key <LALT> {[ Meta_L ]};
+              key <LWIN> {[ Alt_L ]};
+          };
         '';
       };
       units = [ "reframe@remote-screen.socket" "reframe-server@remote-screen.service" ];
