@@ -9,6 +9,7 @@ let
   inherit (import ../solutions/secrets/runtime/_infisical.nix { inherit pkgs; machine = stub.stub-work-laptop; }) login;
   machineEnv = import ../solutions/secrets/runtime/_credentials.nix { inherit pkgs; };
   credential = "${(config "stub-work-laptop").dotfiles.credential}/bin/dotfiles-credential";
+  sessionEnv = lib.escapeShellArgs (lib.init (config "stub-work-laptop").dotfiles.services.dotfiles-session-env.command ++ [ "file-only" ]);
   conditions = name: pkgs.writeText "infisical-conditions-${name}" (lib.concatMapStrings
     (s: "${s} ${toString (config name).systemd.user.services.${s}.Unit.ConditionPathExists}\n")
     [ "secret-inbox" ]);
@@ -60,16 +61,23 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
   #!${pkgs.runtimeShell}
   echo "infisical $*" >> "$LOG/calls"
   for v in INFISICAL_PROJECT_ID INFISICAL_ENV INFISICAL_PATH; do [ -z "''${!v+x}" ] || echo "$v" >> "$LOG/leaked"; done
+  if [ -e "$LOG/hang-$1" ]; then rm "$LOG/hang-$1"; exec sleep 600; fi
   case $1 in
     login)
       [ "''${INFISICAL_UNIVERSAL_AUTH_CLIENT_ID-}" = fixture-id ] && [ "''${INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET-}" = "$SECRET" ] || exit 1
       echo fixture-token ;;
     export)
       [ "''${INFISICAL_TOKEN-}" = fixture-token ] || exit 1
-      echo '[{"key": "FIXTURE_KEY", "value": "fixture value"}]' ;;
+      if [ -e "$LOG/refuse-export" ]; then rm "$LOG/refuse-export"; exit 1; fi
+      printf '[{"key": "FIXTURE_KEY", "value": "%s"}]\n' "$(cat "$LOG/value" 2>/dev/null || echo fixture value)" ;;
     run)
       [ "''${INFISICAL_TOKEN-}" = fixture-token ] || exit 1
-      printf '%s\n' "$@" > "$LOG/run" ;;
+      printf '%s\n' "$@" > "$LOG/run"
+      if [ -e "$LOG/starts-command" ]; then
+        while [ "$1" != -- ]; do shift; done
+        shift
+        "$@"
+      fi ;;
   esac
   EOF
   cat > "$fakes/tailscale" <<'EOF'
@@ -207,6 +215,58 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
     [ "$status" != 0 ] || fail "the secret provider with an empty credential ($missing) exits non-zero, so its consumer falls back"
     untouched "the secret provider with an empty credential ($missing)"
   done
+
+  until_true() {
+    local limit=$((SECONDS + $1)); shift
+    until "$@"; do [ "$SECONDS" -lt "$limit" ] || return 1; sleep 0.2; done
+  }
+  sync_survives_a_hung() (
+    log=$TMPDIR/hung-$1/log scratch=$TMPDIR/hung-$1/scratch failures=0
+    home "$laptop" yes
+    envfile=$scratch/.config/dotfiles/env.sh
+    holds() { grep -qx "export FIXTURE_KEY=$1" "$envfile" 2>/dev/null; }
+    consumed() { [ ! -e "$log/hang-$1" ]; }
+    echo value-before > "$log/value"
+    HOME=$scratch LOG=$log SECRET=$secret PATH=$fakes:${pkgs.coreutils}/bin INFISICAL_SYNC_INTERVAL=1 DOTFILES_SESSION_INTERVAL=600 \
+      ${sessionEnv} > /dev/null 2> "$log/journal" &
+    service=$!
+    said=; until_true 15 holds value-before || fail "a working round writes env.sh before the hung $1"
+    touch "$log/hang-$1"
+    [ "$1" = export ] || touch "$log/refuse-export"
+    until_true 15 consumed "$1" || fail "the service reaches the hung $1"
+    echo value-after > "$log/value"
+    since=$SECONDS
+    sleep 2
+    holds value-before || fail "env.sh keeps its last good content during a hung $1"
+    until_true 45 holds value-after || fail "the round after a hung $1 updates env.sh, and it did not in $((SECONDS - since)) s"
+    said=$(cat "$log/journal")
+    grep -q "^sync failed, keeping what was sent before: Infisical .*\(did not answer\|could not be reached\)" "$log/journal" || fail "the journal says that the round with the hung $1 failed"
+    ! grep -q -e "$secret" -e fixture-token -e value-before -e value-after "$log/journal" || fail "the journal holds no secret after a hung $1"
+    kill "$service"
+    [ "$failures" = 0 ]
+  )
+  exec_gives_up_on_a_hung_start() (
+    log=$TMPDIR/hung-run/log scratch=$TMPDIR/hung-run/scratch failures=0
+    home "$laptop" yes
+    touch "$log/hang-run"
+    run 50 ${pkgs.bash}/bin/bash "$exec" fixture-command
+    [ "$status" != 0 ] && [ "$status" != 124 ] || fail "infisical-exec ends by itself when Infisical never answers, not $status"
+    case $said in *"did not answer"*) ;; *) fail "infisical-exec says that Infisical did not answer" ;; esac
+    [ "$failures" = 0 ]
+  )
+  exec_leaves_a_started_command_alone() (
+    log=$TMPDIR/long-run/log scratch=$TMPDIR/long-run/scratch failures=0
+    home "$laptop" yes
+    touch "$log/starts-command"
+    run 50 ${pkgs.bash}/bin/bash "$exec" ${pkgs.bash}/bin/bash -c 'sleep 34; echo finished'
+    [ "$status $said" = "0 finished" ] || fail "infisical-exec never ends a command that started, not $status"
+    [ "$failures" = 0 ]
+  )
+  sync_survives_a_hung export & hung=($!)
+  sync_survives_a_hung login & hung+=($!)
+  exec_gives_up_on_a_hung_start & hung+=($!)
+  exec_leaves_a_started_command_alone & hung+=($!)
+  for scenario in "''${hung[@]}"; do wait "$scenario" || failures=$((failures + 1)); done
 
   home "$laptop" yes
   python3 ${api} 18471 "$log/api" "$log/api-ready" &

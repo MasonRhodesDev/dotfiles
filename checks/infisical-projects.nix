@@ -62,8 +62,10 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     exit
   fi
   [ "''${INFISICAL_TOKEN-}" = fixture-access-token ] || exit 1
+  if [ "$ANSWER" = hang ]; then exec sleep 600; fi
   for arg in "$@"; do
     shift
+    if [ "$arg" = -- ] && [ "$ANSWER" = starts-command ]; then "$@"; exit; fi
     if [ "$arg" = -- ]; then FIXTURE_SECRET=fixture-value exec "$@"; fi
   done
   case $ANSWER in
@@ -181,6 +183,30 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     [ "$status" = 0 ] && nomad_got fixture-nomad-token http://nomad.example.invalid:4646 || fail "nomad under '$traced' still gets the token"
     case $said in *fixture-nomad-token* | *fixture-access-token*) fail "nomad under '$traced' traces no token" ;; esac
   done
+
+  hung_get() (
+    log=$TMPDIR/hung-get failures=0
+    run hang ${pkgs.coreutils}/bin/timeout 50 ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
+    [ "$status" = 124 ] && [ "$said" = "infisical-project: Infisical did not answer within 30 seconds" ] || fail "a fetch that Infisical never answers ends by itself and says so, not $status"
+    [ "$failures" = 0 ]
+  )
+  hung_run() (
+    log=$TMPDIR/hung-run failures=0
+    run hang ${pkgs.coreutils}/bin/timeout 50 ${infisicalProject} example-scoped run -- fixture-command
+    [ "$status" != 0 ] && [ "$status" != 124 ] && [ ! -e "$log/child-argv" ] || fail "run ends by itself when Infisical never answers, not $status"
+    case $said in *"did not answer"*) ;; *) fail "run says that Infisical did not answer" ;; esac
+    [ "$failures" = 0 ]
+  )
+  long_run() (
+    log=$TMPDIR/long-run failures=0
+    run starts-command ${pkgs.coreutils}/bin/timeout 50 ${infisicalProject} example-scoped run -- ${pkgs.bash}/bin/bash -c 'sleep 34; echo finished'
+    [ "$status $said" = "0 finished" ] || fail "run never ends a command that started, not $status"
+    [ "$failures" = 0 ]
+  )
+  hung_get & hung=($!)
+  hung_run & hung+=($!)
+  long_run & hung+=($!)
+  for scenario in "''${hung[@]}"; do wait "$scenario" || failures=$((failures + 1)); done
 
   run absent ${pkgs.runtimeShell} -c '( KEY=$("$@") && export KEY && fixture-command )' fetch ${infisicalProject} example-shared secrets get EXAMPLE_KEY --plain
   [ "$status" = 1 ] && [ ! -e "$log/child-argv" ] || fail "a command after && does not run when the secret is missing"
