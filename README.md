@@ -64,7 +64,7 @@ A Linux machine entry can also opt into a NixOS system configuration:
 }
 ```
 
-With `nixos.modules` set, the flake exposes `nixosConfigurations.<name>` built from the generic modules in `modules/nixos/` plus the host-specific modules the entry names. The host modules set `dotfiles.nixos` options (`stateVersion`, `timeZone`, `ownerAuthorizedKeys`, `tailscale.enable`, `ciUser`, and so on) and the hardware configuration. The home-manager output stays available on the same machine, so the owner's user environment is managed by `dot switch` as before and is fully isolated from the system switch.
+With `nixos.modules` set, the flake exposes `nixosConfigurations.<name>` built from the generic modules in `modules/nixos/` plus the host-specific modules the entry names. The host modules set `dotfiles.nixos` options (`stateVersion`, `timeZone`, `ownerAuthorizedKeys`, `tailscale.enable`, `ciUser`, `forwardOnlyUsers`, and so on) and the hardware configuration. The home-manager output stays available on the same machine, so the owner's user environment is managed by `dot switch` as before and is fully isolated from the system switch.
 
 To start your own, copy `private-stub` into a new repository named like this one with `-private` on the end, next to it on the same host, and edit it.
 

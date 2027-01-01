@@ -10,6 +10,7 @@ in
     ./tailscale.nix
     ./rootless-docker.nix
     ./ci-user.nix
+    ./forward-only-users.nix
     ./github-runners
     ./owner-user.nix
     ./auto-apply
