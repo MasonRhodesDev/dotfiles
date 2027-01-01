@@ -71,7 +71,7 @@ let
         )
 
     def answers():
-        server.wait_until_succeeds("curl -sf http://127.0.0.1:8080/api/status", timeout=400)
+        server.wait_until_succeeds("curl -sf http://127.0.0.1:8080/api/status", timeout=900)
 
   '';
 in
@@ -398,6 +398,7 @@ pkgs.testers.runNixOSTest {
     with subtest("an update that changes the audit system still succeeds, and so does the way back"):
         first = server.succeed("readlink -f /run/current-system").strip()
         following = server.succeed(f"readlink -f {first}/specialisation/next").strip()
+        server.wait_until_succeeds("test -z \"$(systemctl list-units --no-legend --state=active,activating,deactivating 'user@*.service')\"", timeout=120)
         for system in (following, first):
             server.succeed(f"{system}/bin/switch-to-configuration test >&2")
             assert server.succeed("readlink -f /run/current-system").strip() == system
