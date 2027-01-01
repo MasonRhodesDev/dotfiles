@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+LOW_PRIORITY = ["ionice", "-c2", "-n7", "nice", "-n19"]
+SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=60", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=10"]
+STILL_FIRING_FOR = timedelta(minutes=45)
+RSYNC_WHOLE = {0, 24}
+RSYNC_SOME_FILES_MISSING = 23
+RSYNC_TOTALS = re.compile(r"^rsync error: some files/attrs were not transferred")
+PROBLEMS_SHOWN = 3
+
+DUMP_DATABASE = """
+import os, pathlib, shutil, sqlite3, sys, tempfile
+source = pathlib.Path.home() / sys.argv[1]
+with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR") or None) as folder:
+    target = pathlib.Path(folder) / "database"
+    origin = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=60)
+    copy = sqlite3.connect(target)
+    origin.backup(copy)
+    copy.close()
+    with open(target, "rb") as data:
+        shutil.copyfileobj(data, sys.stdout.buffer)
+"""
+
+
+def inside(folder, source):
+    return folder / source.lstrip("/")
+
+
+class CopyStopped(Exception):
+    pass
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path, value):
+    new = path.with_name(path.name + ".new")
+    new.write_text(json.dumps(value, indent=2))
+    new.replace(path)
+
+
+def free_gb(folder):
+    return shutil.disk_usage(folder).free // 1024**3
+
+
+def quick_check(path):
+    try:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as database:
+            return database.execute("pragma quick_check").fetchone()[0]
+    except sqlite3.Error as error:
+        return str(error)
+
+
+class Copy:
+    def __init__(self, settings):
+        self.settings = settings
+        self.root = Path(settings["folder"])
+        self.new = self.root / "partial"
+        self.latest = self.root / "latest"
+        self.stamp = datetime.now().strftime("%Y-%m-%dT%H%M%S")
+        self.log = self.root / "logs" / f"{self.stamp}.log"
+        self.unreadable = []
+        self.problems = []
+
+    def say(self, line):
+        print(line, flush=True)
+        with self.log.open("a") as log:
+            log.write(f"{datetime.now():%H:%M:%S} {line}\n")
+
+    def problem(self, line):
+        self.problems.append(line)
+        self.say(f"FAILED {line}")
+
+    def remote(self, command, output=subprocess.PIPE, script=None):
+        arguments = ["ssh", *SSH_OPTIONS, self.settings["server"], shlex.join([*LOW_PRIORITY, *command])]
+        given = {"input": script.encode()} if script else {"stdin": subprocess.DEVNULL}
+        return subprocess.run(arguments, stdout=output, stderr=subprocess.PIPE, check=False, **given)
+
+    def need_room(self):
+        free = free_gb(self.root)
+        if free < self.settings["minFreeGb"]:
+            raise CopyStopped(f"only {free} GB free, the copy needs {self.settings['minFreeGb']} GB")
+
+    def folders_in(self, parent):
+        found = self.remote(["find", parent, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-printf", r"%f\n"])
+        if found.returncode != 0:
+            raise CopyStopped(f"cannot list {parent}: {found.stderr.decode().strip()[-200:]}")
+        return sorted(found.stdout.decode().splitlines())
+
+    def files(self, source, excludes=()):
+        self.need_room()
+        target = inside(self.new, source)
+        target.mkdir(parents=True, exist_ok=True)
+        previous = inside(self.latest.resolve(), source)
+        dumped = [
+            f"/{Path(database).relative_to(source)}{suffix}"
+            for database in self.settings["databases"] if Path(database).is_relative_to(source)
+            for suffix in ("", "-wal", "-shm", "-journal")
+        ]
+        command = [
+            "rsync", "-a", "--no-devices", "--no-specials", f"--bwlimit={self.settings['rate']}",
+            f"--rsh={shlex.join(['ssh', *SSH_OPTIONS])}", f"--rsync-path={shlex.join([*LOW_PRIORITY, 'rsync'])}",
+            *(f"--exclude={pattern}" for pattern in [*dumped, *self.settings["exclude"], *excludes]),
+            *([f"--link-dest={previous}/"] if previous.is_dir() else []),
+            f"{self.settings['server']}:{source}/", f"{target}/",
+        ]
+        run = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+        errors = [line for line in run.stderr.decode(errors="replace").splitlines() if line.strip()]
+        if run.returncode in RSYNC_WHOLE:
+            self.say(f"ok {source}")
+        elif run.returncode == RSYNC_SOME_FILES_MISSING:
+            missing = [line for line in errors if not RSYNC_TOTALS.match(line)]
+            self.unreadable += [f"{source}: {line}" for line in missing or ["rsync left files out and named none"]]
+            self.say(f"partial {source}")
+        else:
+            self.problem(f"{source}: rsync exit {run.returncode}: {' '.join(errors)[-200:]}")
+
+    def database(self, source):
+        self.need_room()
+        target = inside(self.new / "databases", source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        new = target.with_name(target.name + ".new")
+        with new.open("wb") as output:
+            dump = self.remote(["python3", "-", source], output, DUMP_DATABASE)
+        verdict = quick_check(new) if dump.returncode == 0 else dump.stderr.decode().strip()[-200:]
+        if verdict == "ok":
+            new.replace(target)
+            self.say(f"ok database {source}")
+        else:
+            new.unlink()
+            self.problem(f"database {source}: {verdict}")
+
+    def unpushed(self, repo):
+        only_here = ["--branches", "--not", "--remotes"]
+        count = self.remote(["git", "-C", repo, "rev-list", "--count", *only_here])
+        if count.returncode != 0:
+            self.problem(f"unpushed commits of {repo}: {count.stderr.decode().strip()[-200:]}")
+            return
+        if int(count.stdout) == 0:
+            return
+        target = self.new / "unpushed" / f"{repo}.bundle"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        new = target.with_name(target.name + ".new")
+        with new.open("wb") as output:
+            bundle = self.remote(["git", "-C", repo, "bundle", "create", "-", *only_here], output)
+        if bundle.returncode == 0:
+            new.replace(target)
+            self.say(f"ok unpushed commits of {repo}")
+        else:
+            new.unlink()
+            self.problem(f"unpushed commits of {repo}: {bundle.stderr.decode().strip()[-200:]}")
+
+    def run(self):
+        parents = self.settings["repos"]
+        repos = [f"{parent}/{name}" for parent in parents for name in self.folders_in(parent)]
+        singles = [f"{parent}/{name}" for parent in self.settings["each"] for name in self.folders_in(parent)]
+        cloned = [repo for repo in repos if self.remote(["test", "-d", f"{repo}/.git"]).returncode == 0]
+        for database in self.settings["databases"]:
+            self.database(database)
+        for repo in cloned:
+            self.unpushed(repo)
+        for part in self.settings["parts"]:
+            self.files(part["path"], part.get("exclude", []))
+        for folder in [*singles, *repos]:
+            self.files(folder, self.settings["rebuilt"])
+        for repo in cloned:
+            self.files(f"{repo}/.git/objects")
+
+    def keep(self):
+        done = self.root / self.stamp
+        self.new.rename(done)
+        link = self.root / "latest.new"
+        link.unlink(missing_ok=True)
+        link.symlink_to(self.stamp)
+        link.replace(self.latest)
+        return done
+
+
+def git(*arguments):
+    return subprocess.run(["git", *arguments], capture_output=True, text=True, check=False)
+
+
+def faults(copy, settings):
+    for name in settings["databases"]:
+        verdict = quick_check(inside(copy / "databases", name))
+        if verdict != "ok":
+            yield f"copied database {name}: {verdict}"
+    for parent in settings["repos"]:
+        for repo in sorted((copy / parent).glob("*/.git")):
+            if not repo.is_dir():
+                continue
+            fsck = git("-C", str(repo.parent), "-c", "core.commitGraph=false", "fsck", "--connectivity-only", "--no-dangling", "--no-progress")
+            if fsck.returncode != 0:
+                yield f"copied repo {repo.parent.relative_to(copy)}: {fsck.stderr.strip()[-200:]}"
+    for bundle in sorted((copy / "unpushed").rglob("*.bundle")):
+        repo = copy / bundle.relative_to(copy / "unpushed").with_suffix("")
+        with tempfile.TemporaryDirectory() as scratch:
+            git("init", "-q", "--bare", scratch)
+            (Path(scratch) / "objects/info/alternates").write_text(f"{repo}/.git/objects\n")
+            restore = git("-C", scratch, "fetch", "-q", str(bundle), "refs/heads/*:refs/heads/*")
+            if restore.returncode != 0:
+                yield f"bundle {bundle.name}: {restore.stderr.strip()[-200:]}"
+
+
+def copy(settings):
+    job = Copy(settings)
+    result_file = job.root / "result.json"
+    result = read_json(result_file)
+    began = now()
+    try:
+        job.new.mkdir(exist_ok=True)
+        job.run()
+        if not job.problems:
+            done = job.keep()
+            job.problems += faults(done, settings)
+    except CopyStopped as stopped:
+        job.problem(str(stopped))
+    if job.unreadable:
+        job.log.with_suffix(".unreadable").write_text("\n".join(job.unreadable) + "\n")
+    if not job.problems:
+        result["good"] = began.isoformat()
+    result.update(ended=now().isoformat(), problems=job.problems, unreadable=job.unreadable)
+    write_json(result_file, result)
+    job.say(f"end, {len(job.problems)} problems, {len(job.unreadable)} unreadable files")
+    return 1 if job.problems else 0
+
+
+def shown(lines):
+    more = len(lines) - PROBLEMS_SHOWN
+    return "; ".join(lines[:PROBLEMS_SHOWN]) + (f"; and {more} more" if more > 0 else "")
+
+
+def disk_alarms(settings, root):
+    health = settings.get("health")
+    if not health or not (root / "latest").exists():
+        return
+    node = settings["name"]
+    report = read_json(inside(root / "latest", health["path"]))
+    if not report:
+        yield "MachineDiskUnwatched", "warning", f"The copy of {node} holds no health numbers of its disk"
+        return
+    age = now() - datetime.fromtimestamp(report["time"], timezone.utc)
+    if age > timedelta(hours=health["maxAgeHours"]):
+        yield "MachineDiskUnwatched", "warning", f"The health numbers of the disk in {node} are {age.total_seconds() / 3600:.0f} hours old"
+    worse = [
+        f"{text} {report[key]}, known {health['known'].get(key, 0)}"
+        for key, text in (("pending", "sectors it cannot read"), ("uncorrectable", "sectors it cannot repair"), ("reallocated", "replaced sectors"), ("reported", "read errors"))
+        if report[key] > health["known"].get(key, 0)
+    ]
+    if not report["passed"]:
+        worse.append("it no longer calls itself healthy")
+    if worse:
+        yield "MachineDiskWorse", "critical", f"The disk in {node} got worse: {'; '.join(worse)}"
+
+
+def alarms(settings, root, since):
+    node = settings["name"]
+    result = read_json(root / "result.json")
+    good = datetime.fromisoformat(result.get("good", since))
+    age = now() - good
+    if result.get("problems"):
+        yield "MachineCopyFailed", "warning", f"The last copy of {node} is not good: {shown(result['problems'])}"
+    if result.get("unreadable"):
+        yield "MachineCopyUnreadable", "critical", f"{len(result['unreadable'])} files on {node} could not be read: {shown(result['unreadable'])}"
+    if age > timedelta(hours=settings["maxAgeHours"]):
+        yield "MachineCopyOld", "warning", f"There is no good copy of {node} from the last {age.total_seconds() / 3600:.0f} hours"
+    free = free_gb(root)
+    if free < settings["warnFreeGb"]:
+        yield "MachineCopySpace", "warning", f"Only {free} GB are free for the copies of {node}. They stop below {settings['minFreeGb']} GB"
+    yield from disk_alarms(settings, root)
+
+
+def post(url, alerts):
+    request = urllib.request.Request(url, data=json.dumps(alerts).encode(), headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(request, timeout=10).close()
+
+
+def watch(settings):
+    root = Path(settings["folder"])
+    state_file = root / "alarms.json"
+    state = read_json(state_file)
+    first = state.get("first", now().isoformat())
+    sent = state.get("sent", {})
+    firing = {
+        name: {"severity": severity, "summary": summary, "since": sent.get(name, {}).get("since", now().isoformat())}
+        for name, severity, summary in alarms(settings, root, first)
+    }
+    ended = {name: alert for name, alert in sent.items() if name not in firing}
+    alerts = [
+        {
+            "labels": {"alertname": name, "severity": alert["severity"], "job": "machine-copy", "node": settings["name"]},
+            "annotations": {"summary": alert["summary"]},
+            "startsAt": alert["since"],
+            "endsAt": ends.isoformat(),
+        }
+        for group, ends in ((firing, now() + STILL_FIRING_FOR), (ended, now()))
+        for name, alert in group.items()
+    ]
+    for alert in alerts:
+        print(alert["labels"]["alertname"], alert["annotations"]["summary"])
+    if alerts:
+        post(settings["alarmUrl"], alerts)
+    write_json(state_file, {"first": first, "sent": firing})
+    return 0
+
+
+def main():
+    os.umask(0o077)
+    command, settings = sys.argv[1], read_json(Path(sys.argv[2]))
+    root = Path(settings["folder"])
+    (root / "logs").mkdir(parents=True, exist_ok=True)
+    with (root / "lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("a copy is running")
+            return 0
+        return {"copy": copy, "watch": watch}[command](settings)
+
+
+sys.exit(main())

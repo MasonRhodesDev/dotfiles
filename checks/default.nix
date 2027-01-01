@@ -171,6 +171,8 @@ fromSolutions // machineChecks // {
 
   nixos-forward-only-users = import ./nixos-forward-only-users.nix { inherit lib pkgs stub; };
 
+  disk-health = import ./disk-health.nix { inherit lib pkgs stub; };
+
   nixos-tailscale = decided "nixos-tailscale" (import ./nixos-tailscale.nix { inherit dot lib; });
 
   home-guards = decided "home-guards" (import ./home-guards.nix { inherit dot evalHome; });

@@ -15,6 +15,7 @@ in
     ./owner-user.nix
     ./auto-apply
     ./android-emulator
+    ./disk-health
   ];
 
   options.dotfiles.nixos = {

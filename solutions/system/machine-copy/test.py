@@ -1,0 +1,188 @@
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+program, receiver, defaults = sys.argv[1], sys.argv[2], json.loads(Path(sys.argv[3]).read_text())
+base = Path.cwd()
+home = base / "source"
+root = base / "copies"
+received = base / "received"
+base.joinpath("bin").mkdir()
+ssh = base / "bin/ssh"
+ssh.write_text(
+    f"""#!{sys.executable}
+import os, sys
+arguments = sys.argv[1:]
+while arguments[0] == "-o":
+    arguments = arguments[2:]
+if os.path.exists({str(base / "offline")!r}):
+    sys.exit(255)
+os.environ["HOME"] = {str(home)!r}
+os.environ.pop("XDG_RUNTIME_DIR", None)
+os.chdir({str(home)!r})
+os.execvp("sh", ["sh", "-c", " ".join(arguments[1:])])
+"""
+)
+ssh.chmod(0o755)
+identity = {f"GIT_{role}_{field}": "test@example.invalid" for role in ("AUTHOR", "COMMITTER") for field in ("NAME", "EMAIL")}
+environment = {**os.environ, **identity, "PATH": f"{base}/bin:{os.environ['PATH']}", "HOME": str(base)}
+
+received.touch()
+server = subprocess.Popen([sys.executable, receiver, str(received)])
+port = received.with_suffix(".port")
+while not (port.exists() and port.read_text()):
+    time.sleep(0.05)
+
+settings = {
+    **defaults,
+    "name": "box",
+    "server": "box",
+    "folder": str(root),
+    "minFreeGb": 0,
+    "warnFreeGb": 0,
+    "alarmUrl": f"http://127.0.0.1:{port.read_text()}",
+    "databases": ["app/state.db"],
+    "parts": [{"path": "app"}, {"path": str(home / "health")}],
+    "each": ["spaces"],
+    "repos": ["repos"],
+    "health": {"path": str(home / "health/disk.json"), "maxAgeHours": 48, "known": {"pending": 7, "uncorrectable": 7}},
+}
+
+
+def run(command, **changes):
+    file = base / "settings.json"
+    file.write_text(json.dumps({**settings, **changes}))
+    return subprocess.run([sys.executable, program, command, str(file)], env=environment, capture_output=True, text=True, check=False)
+
+
+def expect(what, seen, wanted):
+    if seen != wanted:
+        server.kill()
+        sys.exit(f"FAIL {what}: saw {seen!r}, wanted {wanted!r}")
+    print("ok", what)
+
+
+def put(path, text):
+    file = home / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text)
+    return file
+
+
+def disk(**changes):
+    report = {"time": time.time(), "passed": True, "pending": 7, "uncorrectable": 7, "reallocated": 0, "reported": 0}
+    put("health/disk.json", json.dumps({**report, **changes}))
+
+
+def firing(**changes):
+    already = len(received.read_text().splitlines())
+    outcome = run("watch", **changes)
+    expect("the watch runs", (outcome.returncode, outcome.stderr), (0, ""))
+    alerts = [alert for line in received.read_text().splitlines()[already:] for alert in json.loads(line)]
+    return sorted(
+        alert["labels"]["alertname"] + ("" if datetime.fromisoformat(alert["endsAt"]) > datetime.now(timezone.utc) else " over")
+        for alert in alerts
+    )
+
+
+def git(*arguments):
+    subprocess.run(["git", *arguments], env=environment, check=True, capture_output=True)
+
+
+put("app/notes", "remember")
+put("app/auth.json", "secret")
+put("spaces/one/edit", "unsaved")
+put("spaces/one/node_modules/big", "rebuilt")
+put("repos/plain/file", "no git here")
+disk()
+with sqlite3.connect(home / "app/state.db") as database:
+    database.execute("pragma journal_mode=wal")
+    database.execute("create table facts (value)")
+    database.execute("insert into facts values (42)")
+database.close()
+git("init", "-q", "--bare", str(base / "origin"))
+git("clone", "-q", str(base / "origin"), str(home / "repos/tool"))
+git("-C", str(home / "repos/tool"), "commit", "-q", "--allow-empty", "-m", "pushed")
+git("-C", str(home / "repos/tool"), "push", "-q", "origin", "HEAD")
+git("-C", str(home / "repos/tool"), "commit", "-q", "--allow-empty", "-m", "only here")
+
+expect("a machine that was never copied has no alarm yet", firing(), [])
+outcome = run("copy")
+expect("the first copy is good", outcome.returncode, 0)
+latest = root / "latest"
+copied = sorted((str(p.relative_to(latest.resolve())) for p in latest.resolve().rglob("*") if p.is_file() and "repos/tool" not in str(p)), key=lambda path: (path.endswith("disk.json"), path))
+expect("it holds the files without sign-ins and rebuilt folders", copied, ["app/notes", "databases/app/state.db", "repos/plain/file", "spaces/one/edit", str(home / "health/disk.json")[1:]])
+with sqlite3.connect(latest / "databases/app/state.db") as database:
+    expect("the database has its row", database.execute("select value from facts").fetchall(), [(42,)])
+expect("the unpushed commit is bundled", (latest / "unpushed/repos/tool.bundle").is_file(), True)
+expect("nothing is sent while all is well", firing(), [])
+
+time.sleep(1)
+expect("the second copy is good", run("copy").returncode, 0)
+expect("an unchanged file is stored once", (latest / "app/notes").stat().st_nlink, 2)
+complete = sorted(p.name for p in root.glob("20*"))
+expect("both copies stay", len(complete), 2)
+
+first = root / complete[0]
+time.sleep(1)
+(home / "app/notes").unlink()
+expect("a copy after a deletion is good", run("copy").returncode, 0)
+expect("the deleted file is gone from the new copy only", ((latest / "app/notes").exists(), (first / "app/notes").read_text()), (False, "remember"))
+
+(base / "offline").touch()
+expect("a machine that does not answer fails the copy", run("copy").returncode, 1)
+expect("a failed copy alarms", firing(), ["MachineCopyFailed"])
+(base / "offline").unlink()
+time.sleep(1)
+expect("the next copy is good", run("copy").returncode, 0)
+expect("it clears the alarm", firing(), ["MachineCopyFailed over"])
+
+good = json.loads((root / "result.json").read_text())
+before = (root / "result.json").read_text()
+(root / "result.json").write_text(json.dumps({**good, "good": (datetime.now(timezone.utc) - timedelta(hours=31)).isoformat()}))
+expect("a copy older than 30 hours alarms", firing(), ["MachineCopyOld"])
+(root / "result.json").write_text(json.dumps({**good, "unreadable": ["app: Input/output error (5)"]}))
+expect("an unreadable file alarms", firing(), ["MachineCopyOld over", "MachineCopyUnreadable"])
+(root / "result.json").write_text(before)
+expect("little free space alarms", firing(warnFreeGb=10**9), ["MachineCopySpace", "MachineCopyUnreadable over"])
+expect("enough space clears it", firing(), ["MachineCopySpace over"])
+expect("too little space stops the copy", run("copy", minFreeGb=10**9).returncode, 1)
+expect("and alarms", firing(), ["MachineCopyFailed"])
+
+for what, change, wanted in (
+    ("more unreadable sectors than known alarm", {"pending": 8}, ["MachineDiskWorse"]),
+    ("a replaced sector alarms", {"reallocated": 1}, ["MachineDiskWorse"]),
+    ("a reported read error alarms", {"reported": 1}, ["MachineDiskWorse"]),
+    ("a disk that calls itself unhealthy alarms", {"passed": False}, ["MachineDiskWorse"]),
+    ("old health numbers alarm", {"time": time.time() - 49 * 3600}, ["MachineDiskUnwatched"]),
+    ("the known state is silent", {}, []),
+):
+    disk(**change)
+    time.sleep(1)
+    run("copy")
+    expect(what, [name for name in firing() if not name.endswith(" over")], wanted)
+
+(home / "health/disk.json").unlink()
+time.sleep(1)
+expect("a copy without health numbers is good", run("copy").returncode, 0)
+expect("but alarms", firing(), ["MachineDiskUnwatched"])
+
+broken = home / "app/state.db"
+for file in broken.parent.glob("state.db-*"):
+    file.unlink()
+broken.write_text("garbage")
+kept = latest.resolve()
+expect("a damaged database fails the copy", run("copy").returncode, 1)
+expect("and leaves the last good copy in place", (latest.resolve(), (latest / "databases/app/state.db").stat().st_size > 100), (kept, True))
+
+lock = subprocess.Popen(["flock", str(root / "lock"), "sleep", "5"])
+time.sleep(0.5)
+busy = run("watch")
+expect("a running copy is left alone", (busy.returncode, busy.stdout), (0, "a copy is running\n"))
+lock.kill()
+server.kill()
