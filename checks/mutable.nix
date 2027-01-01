@@ -198,6 +198,15 @@ pkgs.runCommand "check-mutable" { nativeBuildInputs = [ pkgs.jq ]; } ''
   printf '%s\n' author=mine registry_authToken=fixture-literal '[section]' own=1 > "$npmrc"
   expect "plan hides a token it replaces" "$(${topLevel.plan})" \
     "$(printf '%s\n' '  ~/.npmrc: removes the line registry_authToken=(hidden)' '  ~/.npmrc: adds the line registry_authToken=''${FIXTURE}')"
+  live=$(cat "$npmrc")
+  for kept in '"//registry.example/:_authToken"=fixture-literal' '//registry.example/:_authToken[]=fixture-literal' 'proxy=http://user:fixture-literal@proxy.example/' '//registry.example/:_auth=$fixture-literal' fixture-literal; do
+    printf '%s\n%s' author=mine "$kept" > "$npmrc"
+    expect "plan lists no line the merge leaves alone when the last line has no newline: $kept" "$(${topLevel.plan})" "  ~/.npmrc: adds the line registry_authToken=(hidden)"
+  done
+  printf '%s' 'registry_authToken=$fixture-literal' > "$npmrc"
+  expect "plan hides a replaced value that starts with a dollar sign" "$(${topLevel.plan})" \
+    "$(printf '%s\n' '  ~/.npmrc: removes the line registry_authToken=(hidden)' '  ~/.npmrc: adds the line registry_authToken=(hidden)')"
+  printf '%s\n' "$live" > "$npmrc"
   ( set -euo pipefail; source ${topLevel.activation} )
   expect "a key before the first section is set in place" "$(cat "$npmrc")" "$(printf '%s\n' author=mine 'registry_authToken=''${FIXTURE}' '[section]' own=1)"
 
