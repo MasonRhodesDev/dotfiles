@@ -62,6 +62,7 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     exit
   fi
   [ "''${INFISICAL_TOKEN-}" = fixture-access-token ] || exit 1
+  [ "$ANSWER" != helper-then-hang ] || { ${pkgs.coreutils}/bin/sleep 1; exec sleep 600; }
   if [ "$ANSWER" = hang ]; then exec sleep 600; fi
   for arg in "$@"; do
     shift
@@ -191,10 +192,10 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     [ "$failures" = 0 ]
   )
   hung_run() (
-    log=$TMPDIR/hung-run failures=0
-    run hang ${pkgs.coreutils}/bin/timeout 50 ${infisicalProject} example-scoped run -- fixture-command
-    [ "$status" != 0 ] && [ "$status" != 124 ] && [ ! -e "$log/child-argv" ] || fail "run ends by itself when Infisical never answers, not $status"
-    case $said in *"did not answer"*) ;; *) fail "run says that Infisical did not answer" ;; esac
+    log=$TMPDIR/hung-run-$1 failures=0
+    run "$1" ${pkgs.coreutils}/bin/timeout 50 ${infisicalProject} example-scoped run -- fixture-command
+    [ "$status" != 0 ] && [ "$status" != 124 ] && [ ! -e "$log/child-argv" ] || fail "run ends by itself when Infisical never answers ($1), not $status"
+    case $said in *"did not answer"*) ;; *) fail "run says that Infisical did not answer ($1)" ;; esac
     [ "$failures" = 0 ]
   )
   long_run() (
@@ -204,7 +205,8 @@ else pkgs.runCommand "check-infisical-projects" { } ''
     [ "$failures" = 0 ]
   )
   hung_get & hung=($!)
-  hung_run & hung+=($!)
+  hung_run hang & hung+=($!)
+  hung_run helper-then-hang & hung+=($!)
   long_run & hung+=($!)
   for scenario in "''${hung[@]}"; do wait "$scenario" || failures=$((failures + 1)); done
 

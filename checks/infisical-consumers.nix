@@ -48,6 +48,14 @@ let
                                   headers={"Tailscale-User-Login": "fixture-owner"})
     print(urllib.request.urlopen(form).read().decode())
   '';
+
+  captured = pkgs.writeText "captured-run.py" ''
+    import subprocess, sys, time
+    started = time.monotonic()
+    done = subprocess.run(sys.argv[1:], capture_output=True, text=True, timeout=50)
+    speed = "at once" if time.monotonic() - started < 10 else "late"
+    print(f"exit {done.returncode} {speed}: {done.stderr.strip()}")
+  '';
 in
 pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3 ]; } ''
   set -u
@@ -72,6 +80,7 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
       printf '[{"key": "FIXTURE_KEY", "value": "%s"}]\n' "$(cat "$LOG/value" 2>/dev/null || echo fixture value)" ;;
     run)
       [ "''${INFISICAL_TOKEN-}" = fixture-token ] || exit 1
+      [ ! -e "$LOG/refuse-run" ] || { echo "fixture refusal" >&2; exit 1; }
       printf '%s\n' "$@" > "$LOG/run"
       if [ -e "$LOG/starts-command" ]; then
         while [ "$1" != -- ]; do shift; done
@@ -262,10 +271,20 @@ pkgs.runCommand "check-infisical-consumers" { nativeBuildInputs = [ pkgs.python3
     [ "$status $said" = "0 finished" ] || fail "infisical-exec never ends a command that started, not $status"
     [ "$failures" = 0 ]
   )
+  exec_returns_to_a_caller_that_captures_stderr() (
+    log=$TMPDIR/captured-$1/log scratch=$TMPDIR/captured-$1/scratch failures=0
+    home "$laptop" yes
+    [ "$1" = works ] || touch "$log/refuse-run"
+    run 55 ${pkgs.python3}/bin/python3 ${captured} ${pkgs.bash}/bin/bash "$exec" fixture-command
+    [ "$said" = "$2" ] || fail "infisical-exec returns at once to a caller that captures stderr when the run $1"
+    [ "$failures" = 0 ]
+  )
   sync_survives_a_hung export & hung=($!)
   sync_survives_a_hung login & hung+=($!)
   exec_gives_up_on_a_hung_start & hung+=($!)
   exec_leaves_a_started_command_alone & hung+=($!)
+  exec_returns_to_a_caller_that_captures_stderr works "exit 0 at once: " & hung+=($!)
+  exec_returns_to_a_caller_that_captures_stderr fails "exit 1 at once: fixture refusal" & hung+=($!)
   for scenario in "''${hung[@]}"; do wait "$scenario" || failures=$((failures + 1)); done
 
   home "$laptop" yes
