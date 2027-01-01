@@ -180,9 +180,82 @@ kept = latest.resolve()
 expect("a damaged database fails the copy", run("copy").returncode, 1)
 expect("and leaves the last good copy in place", (latest.resolve(), (latest / "databases/app/state.db").stat().st_size > 100), (kept, True))
 
-lock = subprocess.Popen(["flock", str(root / "lock"), "sleep", "5"])
+broken.unlink()
+with sqlite3.connect(broken) as database:
+    database.execute("create table facts (value)")
+database.close()
+disk()
+tool = home / "repos/tool"
+git("-C", str(tool), "branch", "build/kept")
+time.sleep(1)
+expect("a copy after the repair is good", run("copy").returncode, 0)
+expect("a branch named like a rebuilt folder is copied", (latest / "repos/tool/.git/refs/heads/build/kept").is_file(), True)
+
+odd = base / "odd/.git"
+(odd / "HEAD/file").mkdir(parents=True)
+(odd / "objects").mkdir()
+source = Path(program).read_text().rsplit("sys.exit(main())", 1)[0]
+parts = {"__name__": "parts"}
+exec(compile(source, program, "exec"), parts)
+expect("a copied repo of the wrong shape is a problem and no crash", "HEAD" in (parts["git_fault"](odd, "fsck") or ""), True)
+
+marker = base / "marker"
+git("-C", str(tool), "config", "core.fsmonitor", f"touch {marker}; false")
+marker.unlink(missing_ok=True)
+trace = base / "trace"
+environment["GIT_TRACE"] = str(trace)
+time.sleep(1)
+expect("a copy of a repo with a command in its config is good", run("copy").returncode, 0)
+expect("the command is copied but never runs", ("fsmonitor" in (latest / "repos/tool/.git/config").read_text(), marker.exists()), (True, False))
+del environment["GIT_TRACE"]
+expect("the bundle is restored without asking the copied repo for its refs", ("unbundle" in trace.read_text(), "for-each-ref" in trace.read_text()), (True, False))
+git("-C", str(tool), "config", "--unset", "core.fsmonitor")
+
+lost = tool / ".git/refs/tags/lost"
+lost.write_text("1" * 40 + "\n")
+time.sleep(1)
+outcome = run("copy")
+expect("a repo that misses a commit fails the copy", (outcome.returncode, "copied repo repos/tool" in (root / "result.json").read_text()), (1, True))
+lost.unlink()
+
+objects = tool / ".git/objects"
+moved = base / "elsewhere"
+outside = root / "elsewhere"
+outside.mkdir()
+objects.rename(moved)
+(moved / "PLANTED").write_text("planted")
+for what, link in (("a relative", "../../../../elsewhere"), ("an absolute", str(moved))):
+    objects.unlink(missing_ok=True)
+    objects.symlink_to(link)
+    time.sleep(1)
+    outcome = run("copy")
+    expect(f"{what} link out of the copy fails it", (outcome.returncode, "leads out of the copy" in outcome.stdout), (1, True))
+    expect(f"nothing is written through {what} link", list(outside.iterdir()), [])
+objects.unlink()
+(moved / "PLANTED").unlink()
+moved.rename(objects)
+time.sleep(1)
+expect("the copy is good again without the link", run("copy").returncode, 0)
+
+time.sleep(1)
+expect("a copy with absolute repos is good", run("copy", repos=[str(home / "repos")]).returncode, 0)
+expect("its bundle is inside the copy", (latest / "unpushed" / str(tool)[1:]).with_name("tool.bundle").is_file(), True)
+expect("and not beside the source", (home / "repos/tool.bundle").exists(), False)
+lost.write_text("1" * 40 + "\n")
+time.sleep(1)
+outcome = run("copy", repos=[str(home / "repos")])
+expect("a broken repo at an absolute path fails the copy", (outcome.returncode, f"copied repo {str(tool)[1:]}:" in (root / "result.json").read_text()), (1, True))
+lost.unlink()
+time.sleep(1)
+expect("the copy is good once more", run("copy").returncode, 0)
+firing()
+
+lock = subprocess.Popen(["flock", str(root / "lock"), "sleep", "60"])
 time.sleep(0.5)
-busy = run("watch")
-expect("a running copy is left alone", (busy.returncode, busy.stdout), (0, "a copy is running\n"))
+before = (root / "result.json").read_text()
+busy = run("copy")
+expect("a second copy fails so that it is tried again", (busy.returncode, busy.stderr, (root / "result.json").read_text()), (1, "another copy is running\n", before))
+(root / "result.json").write_text(json.dumps({**json.loads(before), "good": (datetime.now(timezone.utc) - timedelta(hours=40)).isoformat()}))
+expect("the watch alarms while a copy hangs", firing(), ["MachineCopyOld"])
 lock.kill()
 server.kill()

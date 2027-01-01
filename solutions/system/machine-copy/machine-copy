@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,6 +21,7 @@ RSYNC_WHOLE = {0, 24}
 RSYNC_SOME_FILES_MISSING = 23
 RSYNC_TOTALS = re.compile(r"^rsync error: some files/attrs were not transferred")
 PROBLEMS_SHOWN = 3
+GIT_STATE = ["HEAD", "packed-refs", "shallow", "index", "refs", "logs", "worktrees"]
 
 DUMP_DATABASE = """
 import os, pathlib, shutil, sqlite3, sys, tempfile
@@ -38,6 +39,10 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR") or None) 
 
 def inside(folder, source):
     return folder / source.lstrip("/")
+
+
+def through_a_link(folder, path):
+    return any(step.is_symlink() for step in [path, *path.parents] if step.is_relative_to(folder) and step != folder)
 
 
 class CopyStopped(Exception):
@@ -109,11 +114,15 @@ class Copy:
             raise CopyStopped(f"cannot list {parent}: {found.stderr.decode().strip()[-200:]}")
         return sorted(found.stdout.decode().splitlines())
 
-    def files(self, source, excludes=()):
+    def files(self, source, excludes=(), always=()):
         self.need_room()
         target = inside(self.new, source)
+        if through_a_link(self.new, target):
+            self.problem(f"{source}: a symbolic link leads out of the copy")
+            return
         target.mkdir(parents=True, exist_ok=True)
-        previous = inside(self.latest.resolve(), source)
+        last = self.latest.resolve()
+        previous = inside(last, source)
         dumped = [
             f"/{Path(database).relative_to(source)}{suffix}"
             for database in self.settings["databases"] if Path(database).is_relative_to(source)
@@ -122,8 +131,10 @@ class Copy:
         command = [
             "rsync", "-a", "--no-devices", "--no-specials", f"--bwlimit={self.settings['rate']}",
             f"--rsh={shlex.join(['ssh', *SSH_OPTIONS])}", f"--rsync-path={shlex.join([*LOW_PRIORITY, 'rsync'])}",
-            *(f"--exclude={pattern}" for pattern in [*dumped, *self.settings["exclude"], *excludes]),
-            *([f"--link-dest={previous}/"] if previous.is_dir() else []),
+            *(f"--exclude={pattern}" for pattern in [*dumped, *self.settings["exclude"]]),
+            *(f"--include={pattern}" for pattern in always),
+            *(f"--exclude={pattern}" for pattern in excludes),
+            *([f"--link-dest={previous}/"] if previous.is_dir() and not through_a_link(last, previous) else []),
             f"{self.settings['server']}:{source}/", f"{target}/",
         ]
         run = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
@@ -160,7 +171,7 @@ class Copy:
             return
         if int(count.stdout) == 0:
             return
-        target = self.new / "unpushed" / f"{repo}.bundle"
+        target = inside(self.new / "unpushed", f"{repo}.bundle")
         target.parent.mkdir(parents=True, exist_ok=True)
         new = target.with_name(target.name + ".new")
         with new.open("wb") as output:
@@ -184,7 +195,7 @@ class Copy:
         for part in self.settings["parts"]:
             self.files(part["path"], part.get("exclude", []))
         for folder in [*singles, *repos]:
-            self.files(folder, self.settings["rebuilt"])
+            self.files(folder, self.settings["rebuilt"], ["/.git/***"])
         for repo in cloned:
             self.files(f"{repo}/.git/objects")
 
@@ -202,26 +213,54 @@ def git(*arguments):
     return subprocess.run(["git", *arguments], capture_output=True, text=True, check=False)
 
 
+def links_in(folder, names):
+    return [name for name in names if (Path(folder) / name).is_symlink()]
+
+
+@contextmanager
+def scratch_repo(copied):
+    with tempfile.TemporaryDirectory() as folder:
+        scratch = Path(folder)
+        git("init", "-q", "--bare", folder)
+        git("-C", folder, "config", "core.alternateRefsCommand", "true")
+        (scratch / "objects/info/alternates").write_text(f"{copied / 'objects'}\n")
+        for name in GIT_STATE:
+            state = copied / name
+            if state.is_symlink():
+                continue
+            if state.is_dir():
+                shutil.copytree(state, scratch / name, ignore=links_in, dirs_exist_ok=True)
+            elif state.is_file():
+                shutil.copyfile(state, scratch / name)
+        yield folder
+
+
+def git_fault(copied, *arguments):
+    try:
+        with scratch_repo(copied) as scratch:
+            run = git("-C", scratch, "-c", "core.commitGraph=false", *arguments)
+    except OSError as error:
+        return str(error)[-200:]
+    return run.stderr.strip()[-200:] or f"git exit {run.returncode}" if run.returncode else None
+
+
 def faults(copy, settings):
     for name in settings["databases"]:
         verdict = quick_check(inside(copy / "databases", name))
         if verdict != "ok":
             yield f"copied database {name}: {verdict}"
     for parent in settings["repos"]:
-        for repo in sorted((copy / parent).glob("*/.git")):
+        for repo in sorted(inside(copy, parent).glob("*/.git")):
             if not repo.is_dir():
                 continue
-            fsck = git("-C", str(repo.parent), "-c", "core.commitGraph=false", "fsck", "--connectivity-only", "--no-dangling", "--no-progress")
-            if fsck.returncode != 0:
-                yield f"copied repo {repo.parent.relative_to(copy)}: {fsck.stderr.strip()[-200:]}"
+            fault = git_fault(repo, "fsck", "--connectivity-only", "--no-dangling", "--no-progress")
+            if fault:
+                yield f"copied repo {repo.parent.relative_to(copy)}: {fault}"
     for bundle in sorted((copy / "unpushed").rglob("*.bundle")):
         repo = copy / bundle.relative_to(copy / "unpushed").with_suffix("")
-        with tempfile.TemporaryDirectory() as scratch:
-            git("init", "-q", "--bare", scratch)
-            (Path(scratch) / "objects/info/alternates").write_text(f"{repo}/.git/objects\n")
-            restore = git("-C", scratch, "fetch", "-q", str(bundle), "refs/heads/*:refs/heads/*")
-            if restore.returncode != 0:
-                yield f"bundle {bundle.name}: {restore.stderr.strip()[-200:]}"
+        fault = git_fault(repo / ".git", "bundle", "unbundle", str(bundle))
+        if fault:
+            yield f"bundle {bundle.name}: {fault}"
 
 
 def copy(settings):
@@ -331,13 +370,15 @@ def main():
     command, settings = sys.argv[1], read_json(Path(sys.argv[2]))
     root = Path(settings["folder"])
     (root / "logs").mkdir(parents=True, exist_ok=True)
+    if command == "watch":
+        return watch(settings)
     with (root / "lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print("a copy is running")
-            return 0
-        return {"copy": copy, "watch": watch}[command](settings)
+            print("another copy is running", file=sys.stderr)
+            return 1
+        return copy(settings)
 
 
 sys.exit(main())

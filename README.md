@@ -189,7 +189,7 @@ The program stores unchanged files once, as hard links, and never deletes a copy
 | `MachineDiskWorse` | a count of the other machine's disk is above `health.known`, or the disk no longer calls itself healthy |
 | `MachineDiskUnwatched` | the counts are missing or old |
 
-This machine sends the alerts, so none arrives while it is off. A failed run starts again after 30 minutes, up to three times in all. The next one goes on from where it stopped.
+This machine sends the alerts, so none arrives while it is off. A run that takes longer than six hours is stopped and counts as failed. A failed run starts again after 30 minutes, up to three times in all. The next one goes on from where it stopped.
 
 ## The screen of a desktop from another machine
 

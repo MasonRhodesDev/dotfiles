@@ -52,6 +52,7 @@ in
               ExecStart = run "copy";
               Restart = "on-failure";
               RestartSec = "30min";
+              TimeoutStartSec = "6h";
               Nice = 10;
               IOWeight = 50;
               MemoryMax = "2G";
