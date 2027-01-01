@@ -107,13 +107,16 @@ in
     fi
 
     INFISICAL_TOKEN=$(${infisical.login}) || exit
+    if [ ''${#subcommand[@]} -gt 0 ]; then ${import ../_start-limit.nix { inherit pkgs; }} $$ > /dev/null & fi
     export INFISICAL_TOKEN
     if [ ''${#names[@]} -gt 0 ]; then
-      answer=$(infisical "''${scope[@]}" ''${path:+"--path=$path"} "$@"; status=$?; echo .; exit "$status")
+      answer=$(${pkgs.coreutils}/bin/timeout 30 infisical "''${scope[@]}" ''${path:+"--path=$path"} "$@"; status=$?; echo .; exit "$status")
       status=$?
       answer=''${answer%.}
       printf %s "$answer"
-      if [ -z "''${answer//$'\n'/}" ]; then
+      if [ "$status" = 124 ]; then
+        echo "infisical-project: Infisical did not answer within 30 seconds" >&2
+      elif [ -z "''${answer//$'\n'/}" ]; then
         echo "infisical-project: ''${names[*]} is missing or empty" >&2
         [ "$status" != 0 ] || status=1
       fi
