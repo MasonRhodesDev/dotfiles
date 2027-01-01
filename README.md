@@ -118,6 +118,39 @@ The command under `run` gets those secrets, without `INFISICAL_TOKEN` or the mac
 
 nixpkgs marks Nomad unfree and the public cache does not hold it, so the first switch compiles it.
 
+## A server for secrets
+
+`dotfiles.nixos.secretsServer` turns a NixOS machine into an Infisical server that does nothing else. `private-stub/machines/stub-secrets-server.nix` is an example.
+
+Infisical runs from its official image, pinned by digest, and talks to its database over local sockets. It can open no connection of its own. A web server in front decides by address what gets through: `admins` reach everything, `writers` log in as a machine and read and change secrets, and `readers` only read them. It logs who asked for which project and path, never a value. The machine makes its own certificate. Clients trust `/var/lib/secrets-server-tls/authority.crt`, which is valid for that one name.
+
+The shell takes only SSH keys on a hardware key, with a touch and the PIN for each connection. It has no root, no forwarding and no second session, and it ends when idle or at a time limit. Root over SSH runs one action for each connection:
+
+| Action | Does | From |
+|--------|------|------|
+| `status`, `restart`, `backup`, `reboot` | what the name says | `admins` and `shell.addresses` |
+| `logs reads`, `logs logins`, `logs commands` | shows the last 200 lines | `admins` and `shell.addresses` |
+| `update <commit>` | makes a backup, builds that commit of `update.flake`, switches to it, and goes back if Infisical does not answer | `admins` |
+| `rollback` | switches to the system before this one | `admins` |
+
+Put a device where agents run in `shell.addresses`, not in `admins`. An agent there can type into a shell you have open, can read your PIN as you type it, and can use a touch you meant for something else. It then gets what that shell or that one action can do, but it cannot change what runs on the server.
+
+Without a hardware key, set `shell.secondFactor` to `password`. The SSH key then lives in the phone, and each connection also asks for the login password. Only `admins` may connect that way, and they also get the keyboard actions below.
+
+`outbound.deny` names networks the server never opens a connection to, such as the one it is plugged into. `outbound.allow` keeps the name server and the backup target reachable.
+
+In a virtual machine, whoever has root on the host can read the memory, the disk and the state of the virtual TPM. None of the limits here hold against that.
+
+With hardware keys, a free root shell exists only at the keyboard, with the password and a hardware key from `consoleKeys`. `secrets-server` has more actions there: `restore`, `import-key`, `show-key`, `show-setup-token`, `lock-disk` and `disk-hash`. Root can change the logs on the machine, so each backup carries a copy of the last day.
+
+With `disk.device`, the TPM opens the encrypted disk at the start, after Secure Boot has checked the boot files. To set it up:
+
+1. Format the partition with a password that you keep on paper, install, and put the firmware in the Secure Boot setup mode. The first install makes the keys and enrolls them.
+2. Turn Secure Boot on, set a firmware password, start the machine with the paper password and run `secrets-server lock-disk <partition>`. It refuses while Secure Boot is off.
+3. Restart, run `secrets-server disk-hash` and put the result in `disk.volumeKeyHash`. The start then refuses another disk in this one's place.
+
+A backup is locked with the age keys in `backup.recipients`, and `backup.target` receives it over SSH. Keep the private age key and the output of `show-key` on paper, because a restore on another machine needs both.
+
 ## A copy of the game ROMs
 
 On a Linux machine with `uses = [ "gaming" ]`, `private.romCopy` copies a folder of ROMs to a server several times a day. Once a week it compares both by checksum. Without the option, nothing is installed.

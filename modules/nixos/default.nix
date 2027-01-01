@@ -14,6 +14,7 @@ in
     ./github-runners
     ./owner-user.nix
     ./auto-apply
+    ./secrets-server
     ./android-emulator
     ./disk-health
   ];
