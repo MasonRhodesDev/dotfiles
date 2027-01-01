@@ -123,7 +123,7 @@ let
 
   plan = pkgs.writeShellScript "dotfiles-mutable-plan" ''
     plan() {
-      local strategy=$1 src=$2 rel=$3 adopted=$4 present=$5 keys=$6 dst=$HOME/$3 last after
+      local strategy=$1 src=$2 rel=$3 adopted=$4 present=$5 keys=$6 mode=$7 dst=$HOME/$3 last after
       last=''${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/mutable/$3
       [[ $present == - || -e $HOME/$present ]] || return 0
       case $strategy in
@@ -144,15 +144,16 @@ let
           if [[ ! -e $dst ]]; then
             echo "  ~/$rel: written, it does not exist yet"
           else
-            ${pkgs.diffutils}/bin/diff "$dst" <(${iniMerged "dst" "src" "keys" "last"}) \
-              | sed -n "s|^< |  ~/$rel: removes the line |p; s|^> |  ~/$rel: adds the line |p" \
-              | sed -E 's/((_authToken|_auth|_password)[ \t]*=[ \t]*)[^$ \t].*/\1(hidden)/'
+            ${pkgs.diffutils}/bin/diff <(${pkgs.gawk}/bin/awk 1 "$dst") <(${iniMerged "dst" "src" "keys" "last"}) \
+              | ${pkgs.gawk}/bin/awk -v private="$([[ $mode == *00 ]] && echo 1)" \
+                  'private && /^[<>] / { eq = index($0, "="); $0 = substr($0, 1, eq ? eq : 2) "(hidden)" } { print }' \
+              | sed -n "s|^< |  ~/$rel: removes the line |p; s|^> |  ~/$rel: adds the line |p"
           fi ;;
       esac
     }
     {
     ${lib.concatStrings (lib.mapAttrsToList
-      (path: f: "plan ${f.strategy} ${contentOf path f} ${lib.escapeShellArg path} ${adoptedOf path f} ${presentOf f} ${keysOf path f}\n")
+      (path: f: "plan ${f.strategy} ${contentOf path f} ${lib.escapeShellArg path} ${adoptedOf path f} ${presentOf f} ${keysOf path f} ${f.mode}\n")
       config.dotfiles.mutable)}
     } | grep . || echo "  none"
   '';

@@ -197,7 +197,7 @@ pkgs.runCommand "check-mutable" { nativeBuildInputs = [ pkgs.jq ]; } ''
   expect "plan lists nothing once the key is there" "$(${topLevel.plan})" "  none"
   printf '%s\n' author=mine registry_authToken=fixture-literal '[section]' own=1 > "$npmrc"
   expect "plan hides a token it replaces" "$(${topLevel.plan})" \
-    "$(printf '%s\n' '  ~/.npmrc: removes the line registry_authToken=(hidden)' '  ~/.npmrc: adds the line registry_authToken=''${FIXTURE}')"
+    "$(printf '%s\n' '  ~/.npmrc: removes the line registry_authToken=(hidden)' '  ~/.npmrc: adds the line registry_authToken=(hidden)')"
   live=$(cat "$npmrc")
   for kept in '"//registry.example/:_authToken"=fixture-literal' '//registry.example/:_authToken[]=fixture-literal' 'proxy=http://user:fixture-literal@proxy.example/' '//registry.example/:_auth=$fixture-literal' fixture-literal; do
     printf '%s\n%s' author=mine "$kept" > "$npmrc"
