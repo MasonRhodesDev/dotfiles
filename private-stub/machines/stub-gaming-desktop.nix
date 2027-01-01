@@ -5,7 +5,7 @@
   private.xwaylandPrimary = "EXAMPLE-MONITOR";
   private.softMixerNodes = [ "~alsa_output.usb-Example_Headset.*" ];
   private.ssh."example-nas" = { HostName = "nas.example.invalid"; User = "games"; IdentityFile = "~/.ssh/games"; IdentitiesOnly = true; };
-  private.remoteScreen = { address = "192.0.2.10"; clients = [ "192.0.2.20" ]; monitor = { connector = "DP-1"; width = 2560; height = 1440; }; };
+  private.remoteScreen = { address = "192.0.2.10"; clients = [ "192.0.2.20" ]; monitor = { connector = "DP-1"; width = 2560; height = 1440; }; appleKeys = true; };
   private.machineCopy.box = {
     server = "box.example.invalid";
     folder = "/srv/copies/box";
