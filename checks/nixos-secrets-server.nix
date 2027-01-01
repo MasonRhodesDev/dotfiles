@@ -49,8 +49,10 @@ let
     WEB = "https://${domain}"
     FAKE = "fake-value-1"
 
-    def curl(source, path, *, method="GET", body=None, token=None, raw=False):
+    def curl(source, path, *, method="GET", body=None, token=None, raw=False, headers=()):
         command = f"curl -sS --path-as-is --max-time 20 --cacert /root/authority.crt --interface {source} -X {method} -w '\\n%{{http_code}}' '{WEB}{path}'"
+        for header in headers:
+            command += f" -H '{header}'"
         if token:
             command += f" -H 'Authorization: Bearer {token}'"
         if body is not None:
@@ -96,6 +98,12 @@ pkgs.testers.runNixOSTest {
           deny = [ "192.0.2.0/24" ];
           allow = [{ address = "192.0.2.50"; port = 22; }];
         };
+      };
+    };
+    specialisation = lib.mkIf (part == "shell") {
+      next.configuration = {
+        security.audit.rules = [ "-a always,exit -F arch=b64 -S settimeofday -k clock" ];
+        systemd.services.auditd.environment.NEXT = "yes";
       };
     };
     virtualisation = { memorySize = 3072; cores = 4; diskSize = 8192; };
@@ -212,6 +220,21 @@ pkgs.testers.runNixOSTest {
         token = ok(curl(DESKTOP, "/api/v1/auth/universal-auth/login", method="POST", body={"clientId": writer[0], "clientSecret": writer[1]}))["accessToken"]
         other = curl(DESKTOP, f"/api/v4/secrets?projectId={closed}&environment=dev", token=token)
         assert other[0] == 403, other
+
+    with subtest("a machine cannot claim the address of another one"):
+        client_id, client_secret = new_login("phone-only", project, "viewer")
+        trusted = json.dumps([{"ipAddress": PHONE, "type": "ipv4"}])
+        server.succeed(
+            f"runuser -u postgres -- psql -v ON_ERROR_STOP=1 infisical <<'EOF' | grep -qx 'UPDATE 1'\n"
+            f"UPDATE identity_universal_auths SET \"clientSecretTrustedIps\" = '{trusted}' WHERE \"clientId\" = '{client_id}';\nEOF"
+        )
+        def log_in(source, *headers):
+            return curl(source, "/api/v1/auth/universal-auth/login", method="POST", body={"clientId": client_id, "clientSecret": client_secret}, headers=headers)
+        assert log_in(PHONE)[0] == 200
+        assert log_in(READER)[0] in (400, 401, 403)
+        for header in ("CF-Connecting-IP", "Cf-Pseudo-IPv4", "X-Client-IP", "X-Envoy-External-Address", "X-Forwarded-For", "X-Real-IP", "True-Client-IP", "Forwarded"):
+            claimed = log_in(READER, f"{header}: {PHONE}")
+            assert claimed[0] in (400, 401, 403), (header, claimed)
 
     with subtest("machines reach no page and no admin path, even with the token of an admin"):
         for path in (
@@ -371,6 +394,18 @@ pkgs.testers.runNixOSTest {
         commands = server.succeed("secrets-server logs commands")
         assert "sleep" in commands and "98765" in commands, commands
         assert "enabled 2" in server.succeed("auditctl -s")
+
+    with subtest("an update that changes the audit system still succeeds, and so does the way back"):
+        first = server.succeed("readlink -f /run/current-system").strip()
+        following = server.succeed(f"readlink -f {first}/specialisation/next").strip()
+        for system in (following, first):
+            server.succeed(f"{system}/bin/switch-to-configuration test >&2")
+            assert server.succeed("readlink -f /run/current-system").strip() == system
+            server.succeed("systemctl is-active auditd audit-rules-nixos", "auditctl -s | grep -qx 'enabled 2'", "auditctl -l | grep -q execve")
+        answers()
+        reload = server.succeed("systemctl show -p ExecStart --value audit-rules-nixos").split("argv[]=")[1].split(" ;")[0]
+        server.fail(reload)
+        assert "immutable" in server.succeed("journalctl -b --no-pager -t auditctl")
 
     with subtest("an idle shell ends, and a busy one ends at the limit"):
         client.succeed("rm -f /root/idle /root/busy")

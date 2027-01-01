@@ -165,6 +165,10 @@ in
     services.cron.enable = lib.mkForce false;
     services.atd.enable = lib.mkForce false;
 
+    systemd.services.audit-rules-nixos = {
+      restartIfChanged = false;
+      stopIfChanged = false;
+    };
     security.auditd.enable = true;
     security.audit = {
       enable = "lock";

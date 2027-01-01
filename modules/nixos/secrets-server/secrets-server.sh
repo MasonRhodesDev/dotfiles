@@ -20,8 +20,11 @@ answers() {
 }
 
 activate() {
+  local rules=etc/systemd/system/audit-rules-nixos.service before
+  before=$(readlink -f "/run/current-system/$rules")
   nix-env --profile "$profile" --set "$1"
-  "$1/bin/switch-to-configuration" switch
+  "$1/bin/switch-to-configuration" switch || return
+  [ "$before" = "$(readlink -f "$1/$rules")" ] || echo "The audit system is locked until a restart. Run reboot to apply its changes."
 }
 
 status() {

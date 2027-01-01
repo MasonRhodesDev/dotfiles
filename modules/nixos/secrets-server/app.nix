@@ -68,6 +68,7 @@ in
           DB_CONNECTION_URI = "postgresql://infisical@localhost/infisical?host=/run/postgresql";
           REDIS_URL = redisSocket;
           TELEMETRY_ENABLED = "false";
+          TRUSTED_PROXY_CIDRS = "127.0.0.1/32";
           ALLOW_INTERNAL_IP_CONNECTIONS = "false";
         };
         volumes = [
