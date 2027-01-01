@@ -6,6 +6,7 @@ hl.window_rule({ name = "ytmusic-special",  match = { title = "^(YouTube Music)$
 hl.config({ input = { kb_options = "fkeys:basic_13-24,caps:shift" } })
 
 hl.bind("SUPER + XF86AudioPlay", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/wofi/change-default-audio-device.js WofiListAudioDevices"))
+hl.bind("SUPER + SHIFT + XF86AudioPlay", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/wofi/change-default-audio-device.js WofiListMicrophones"), { desc = "System: Choose microphone" })
 hl.bind("SUPER + SHIFT + BackSpace", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/hypruse stop"))
 
 hl.config({ misc = { mouse_move_enables_dpms = true, key_press_enables_dpms = true } })

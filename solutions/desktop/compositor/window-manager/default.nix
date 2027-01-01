@@ -23,6 +23,9 @@
       '';
     };
 
+    xdg.configFile."wofi/change-default-audio-device.js".source = "${./audio-menu}/change-default-audio-device.js";
+    xdg.configFile."wofi/audio-devices.js".source = "${./audio-menu}/audio-devices.js";
+
     dotfiles.mutable.".config/hypr/power.conf" = { strategy = "overwrite"; source = ./power.conf; };
 
     xdg.configFile."uwsm/env".text = ''
@@ -31,6 +34,10 @@
     home.file.".bashrc.d/05-uwsm-env.bashrc" = lib.mkIf (lib.elem "bash" machine.enabled) { source = ./05-uwsm-env.bashrc; };
 
     xdg.configFile."xdg-desktop-portal/hyprland-portals.conf".source = ./hyprland-portals.conf;
+    xdg.configFile."systemd/user/xdg-desktop-portal-hyprland.service.d/file-limit.conf".text = ''
+      [Service]
+      LimitNOFILE=524288
+    '';
     xdg.configFile."electron-flags.conf".source = ./electron-flags.conf;
 
     systemd.user.services.xdg-desktop-portal-login = {
@@ -76,8 +83,8 @@
     {
       repositories = pins.approved approved (pins.parse (builtins.readFile "${inputs.hypr-de}/get-hypr-de.sh"));
       packages = {
-        arch = [ "hypr-de" "hyprstate" "uwsm" ];
-        fedora = [ "hypr-de" "hyprstate" "uwsm" ];
+        arch = [ "hypr-de" "hyprstate" "uwsm" "wofi" "nodejs" ];
+        fedora = [ "hypr-de" "hyprstate" "uwsm" "wofi" "nodejs" ];
       };
     };
 
