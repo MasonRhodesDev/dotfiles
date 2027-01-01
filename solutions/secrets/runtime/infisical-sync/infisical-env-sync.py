@@ -10,6 +10,7 @@ CONF_DIR = os.path.expanduser("~/.config/infisical")
 MACHINE_ENV = os.path.join(CONF_DIR, "machine.env")
 PROJECT = os.path.join(CONF_DIR, "project.json")
 LOGIN = "@login@"
+EXPORT_TIMEOUT = 30
 
 DENY = {"PATH", "HOME", "USER", "SHELL", "BASH_ENV", "ENV", "IFS", "PS1", "PS2",
         "PROMPT_COMMAND", "LD_PRELOAD", "LD_LIBRARY_PATH", "PWD", "OLDPWD"}
@@ -43,7 +44,7 @@ def fetch(project, token):
          "--projectId", project["projectId"],
          "--env", project["environment"],
          "--path", project["path"]],
-        check=True, capture_output=True, text=True,
+        check=True, capture_output=True, text=True, timeout=EXPORT_TIMEOUT,
         env={**os.environ, "INFISICAL_TOKEN": token}).stdout
     secrets = {}
     for item in json.loads(out or "[]"):
@@ -88,6 +89,9 @@ def main():
             token = None
             msgs = [l.strip() for l in (e.stderr or "").splitlines() if "Message:" in l]
             log(f"sync failed, keeping what was sent before: {msgs[0] if msgs else (e.stderr or '').strip()[-300:]}")
+        except subprocess.TimeoutExpired:
+            token = None
+            log(f"sync failed, keeping what was sent before: Infisical did not answer within {EXPORT_TIMEOUT} seconds")
         except Exception as e:
             token = None
             log(f"sync failed, keeping what was sent before: {e}")

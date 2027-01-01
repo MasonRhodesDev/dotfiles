@@ -18,7 +18,7 @@
       dotfiles.sessionSource = pkgs.writeShellScript "infisical-env-project" ''exec ${pkgs.python3}/bin/python3 ${envSync}'';
 
       home.file.".local/bin/infisical-exec" = {
-        source = pkgs.replaceVars ./infisical-exec { inherit (infisical) login; jq = "${pkgs.jq}/bin/jq"; };
+        source = pkgs.replaceVars ./infisical-exec { inherit (infisical) login; startLimit = import ../_start-limit.nix { inherit pkgs; }; jq = "${pkgs.jq}/bin/jq"; };
         executable = true;
       };
       home.file.".claude/skills/infisical-secrets/SKILL.md" = lib.mkIf (lib.elem "claude-code" machine.enabled) { source = ./SKILL.md; };
