@@ -250,6 +250,101 @@ time.sleep(1)
 expect("the copy is good once more", run("copy").returncode, 0)
 firing()
 
+mine = base / "mine"
+all_pushed = ("-C", str(tool), "update-ref", "refs/remotes/origin/all", "refs/heads/" + subprocess.run(["git", "-C", str(tool), "branch", "--show-current"], capture_output=True, text=True, check=True).stdout.strip())
+none_pushed = ("-C", str(tool), "update-ref", "-d", "refs/remotes/origin/all")
+whole_home = [{"path": "."}]
+sound = broken.read_bytes()
+
+
+def after_a_failed_run(**changes):
+    broken.write_text("garbage")
+    git(*all_pushed)
+    time.sleep(1)
+    expect("a run that leaves its folder behind fails", run("copy", **changes).returncode, 1)
+    broken.write_bytes(sound)
+    git(*none_pushed)
+    time.sleep(1)
+    return run("copy", **changes)
+
+
+def link(path, target):
+    place = home / path
+    place.parent.mkdir(parents=True, exist_ok=True)
+    place.symlink_to(target)
+    return place
+
+
+def owned(path):
+    file = mine / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("mine")
+    return file
+
+
+strange = home / "repos/x\n.."
+strange.mkdir()
+put("stray", "in no part")
+theirs = link("unpushed", mine)
+bundle = owned("repos/tool.bundle")
+outcome = after_a_failed_run()
+expect("a folder name with a line end brings nothing else in", (outcome.returncode, (latest / "stray").exists(), (latest / "unpushed").is_symlink(), (latest / "repos/x\n..").is_dir()), (0, False, False, True))
+expect("and no bundle is written outside", bundle.read_bytes(), b"mine")
+strange.rmdir()
+spaced = home / "spaces/x\n.."
+spaced.mkdir()
+outcome = after_a_failed_run()
+expect("nor does one in each", (outcome.returncode, (latest / "stray").exists(), (latest / "app/auth.json").exists(), (latest / "spaces/x\n..").is_dir(), bundle.read_bytes()), (0, False, False, True, b"mine"))
+spaced.rmdir()
+
+outcome = after_a_failed_run(parts=whole_home)
+expect("a linked folder for bundles fails the copy", (outcome.returncode, "unpushed commits of repos/tool: a symbolic link" in outcome.stdout), (1, True))
+expect("and the bundle outside stays", bundle.read_bytes(), b"mine")
+time.sleep(1)
+expect("the next copy is whole without the link", (run("copy", parts=whole_home).returncode, (latest / "unpushed").is_symlink(), (latest / "unpushed/repos/tool.bundle").is_file()), (0, False, True))
+expect("the folder behind the link is untouched", sorted(str(path.relative_to(mine)) for path in mine.rglob("*")), ["repos", "repos/tool.bundle"])
+theirs.unlink()
+
+theirs = link("databases/app", mine)
+owned_database = owned("state.db")
+outcome = after_a_failed_run(parts=whole_home)
+expect("a linked folder for databases fails the copy", (outcome.returncode, "database app/state.db: a symbolic link" in outcome.stdout), (1, True))
+expect("and the database outside stays", owned_database.read_bytes(), b"mine")
+time.sleep(1)
+expect("the next copy holds the database", (run("copy", parts=whole_home).returncode, (latest / "databases/app").is_symlink(), (latest / "databases/app/state.db").read_bytes()[:6]), (0, False, b"SQLite"))
+theirs.unlink()
+
+for what, path in (("database", "databases/app/state.db.new"), ("bundle", "unpushed/repos/tool.bundle.new")):
+    victim = owned("any-file")
+    theirs = link(path, victim)
+    outcome = after_a_failed_run(parts=whole_home)
+    expect(f"a link named like an unfinished {what} is not followed", (outcome.returncode, victim.read_bytes()), (0, b"mine"))
+    time.sleep(1)
+    broken.write_text("garbage")
+    run("copy", parts=whole_home)
+    time.sleep(1)
+    run("copy", parts=whole_home)
+    expect(f"nor is it when the dump fails next to an unfinished {what}", victim.read_bytes(), b"mine")
+    broken.write_bytes(sound)
+    theirs.unlink()
+
+elsewhere = base / "elsewhere.db"
+elsewhere.write_bytes(sound)
+theirs = link("databases/app/state.db", elsewhere)
+time.sleep(1)
+outcome = run("copy", parts=whole_home)
+expect("a link in the place of a copied database fails the copy", (outcome.returncode, "took its place" in (root / "result.json").read_text()), (1, True))
+theirs.unlink()
+
+for key, value in (("repos", ["app/../repos"]), ("each", ["../source/spaces"]), ("databases", ["app/../app/state.db"]), ("parts", [{"path": "../source/app"}])):
+    time.sleep(1)
+    outcome = run("copy", **{key: value})
+    expect(f"a path that leads up in {key} is refused", (outcome.returncode, "holds .." in outcome.stdout), (1, True))
+expect("nothing stands beside the copies", (root / "source").exists(), False)
+time.sleep(1)
+expect("the copy is good in the end", run("copy").returncode, 0)
+firing()
+
 lock = subprocess.Popen(["flock", str(root / "lock"), "sleep", "60"])
 time.sleep(0.5)
 before = (root / "result.json").read_text()

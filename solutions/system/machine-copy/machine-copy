@@ -41,8 +41,9 @@ def inside(folder, source):
     return folder / source.lstrip("/")
 
 
-def through_a_link(folder, path):
-    return any(step.is_symlink() for step in [path, *path.parents] if step.is_relative_to(folder) and step != folder)
+def link_on_the_way(folder, path):
+    steps = [step for step in [*reversed(path.parents), path] if step.is_relative_to(folder) and step != folder]
+    return next((step for step in steps if step.is_symlink()), None)
 
 
 class CopyStopped(Exception):
@@ -108,17 +109,36 @@ class Copy:
         if free < self.settings["minFreeGb"]:
             raise CopyStopped(f"only {free} GB free, the copy needs {self.settings['minFreeGb']} GB")
 
+    def refuse_upward_paths(self):
+        named = [*self.settings["databases"], *self.settings["each"], *self.settings["repos"], *(part["path"] for part in self.settings["parts"])]
+        for path in named:
+            if ".." in Path(path).parts:
+                raise CopyStopped(f"the path {path} holds ..")
+
+    def removed_link(self, source, target):
+        link = link_on_the_way(self.new, target)
+        if link:
+            link.unlink()
+            self.problem(f"{source}: a symbolic link leads out of the copy")
+        return link is not None
+
+    def fresh_file(self, source, target):
+        self.removed_link(source, target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        new = target.with_name(target.name + ".new")
+        new.unlink(missing_ok=True)
+        return new
+
     def folders_in(self, parent):
-        found = self.remote(["find", parent, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-printf", r"%f\n"])
+        found = self.remote(["find", parent, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-printf", r"%f\0"])
         if found.returncode != 0:
             raise CopyStopped(f"cannot list {parent}: {found.stderr.decode().strip()[-200:]}")
-        return sorted(found.stdout.decode().splitlines())
+        return sorted(name for name in found.stdout.decode().split("\0") if name)
 
     def files(self, source, excludes=(), always=()):
         self.need_room()
         target = inside(self.new, source)
-        if through_a_link(self.new, target):
-            self.problem(f"{source}: a symbolic link leads out of the copy")
+        if self.removed_link(source, target):
             return
         target.mkdir(parents=True, exist_ok=True)
         last = self.latest.resolve()
@@ -134,7 +154,7 @@ class Copy:
             *(f"--exclude={pattern}" for pattern in [*dumped, *self.settings["exclude"]]),
             *(f"--include={pattern}" for pattern in always),
             *(f"--exclude={pattern}" for pattern in excludes),
-            *([f"--link-dest={previous}/"] if previous.is_dir() and not through_a_link(last, previous) else []),
+            *([f"--link-dest={previous}/"] if previous.is_dir() and not link_on_the_way(last, previous) else []),
             f"{self.settings['server']}:{source}/", f"{target}/",
         ]
         run = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
@@ -151,9 +171,8 @@ class Copy:
     def database(self, source):
         self.need_room()
         target = inside(self.new / "databases", source)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        new = target.with_name(target.name + ".new")
-        with new.open("wb") as output:
+        new = self.fresh_file(f"database {source}", target)
+        with new.open("xb") as output:
             dump = self.remote(["python3", "-", source], output, DUMP_DATABASE)
         verdict = quick_check(new) if dump.returncode == 0 else dump.stderr.decode().strip()[-200:]
         if verdict == "ok":
@@ -172,9 +191,8 @@ class Copy:
         if int(count.stdout) == 0:
             return
         target = inside(self.new / "unpushed", f"{repo}.bundle")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        new = target.with_name(target.name + ".new")
-        with new.open("wb") as output:
+        new = self.fresh_file(f"unpushed commits of {repo}", target)
+        with new.open("xb") as output:
             bundle = self.remote(["git", "-C", repo, "bundle", "create", "-", *only_here], output)
         if bundle.returncode == 0:
             new.replace(target)
@@ -184,6 +202,7 @@ class Copy:
             self.problem(f"unpushed commits of {repo}: {bundle.stderr.decode().strip()[-200:]}")
 
     def run(self):
+        self.refuse_upward_paths()
         parents = self.settings["repos"]
         repos = [f"{parent}/{name}" for parent in parents for name in self.folders_in(parent)]
         singles = [f"{parent}/{name}" for parent in self.settings["each"] for name in self.folders_in(parent)]
@@ -246,7 +265,8 @@ def git_fault(copied, *arguments):
 
 def faults(copy, settings):
     for name in settings["databases"]:
-        verdict = quick_check(inside(copy / "databases", name))
+        dumped = inside(copy / "databases", name)
+        verdict = "a symbolic link took its place" if link_on_the_way(copy, dumped) else quick_check(dumped)
         if verdict != "ok":
             yield f"copied database {name}: {verdict}"
     for parent in settings["repos"]:

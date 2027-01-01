@@ -160,7 +160,7 @@ private.machineCopy.devbox = {
 };
 ```
 
-Paths on the other machine are relative to the home of the SSH login, or absolute.
+Paths on the other machine are relative to the home of the SSH login, or absolute. A path with `..` is refused.
 
 | Option | Is |
 |--------|----|
