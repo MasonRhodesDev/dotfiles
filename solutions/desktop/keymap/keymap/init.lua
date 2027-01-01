@@ -50,7 +50,7 @@ end
 
 local function fromMachands(event) return Machands and Machands.ours(event) or false end
 local held = { left = false, right = false }
-Drag = dofile(hs.configdir .. "/drag.lua").new(windows, actionsModule, held, fromMachands)
+Drag = dofile(hs.configdir .. "/drag.lua").new(windows, actionsModule, held, fromMachands, function() return engine:isRemoteScreen(front) end)
 
 Tap = hs.eventtap.new({ types.keyDown, types.keyUp, types.systemDefined, types.flagsChanged }, function(event)
   if fromMachands(event) then return false end

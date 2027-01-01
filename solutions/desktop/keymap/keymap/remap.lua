@@ -5,7 +5,7 @@ local function chord(key, ctrl, alt, shift, cmd)
 end
 
 function M.new(config)
-  local super, fn, terminals, letters = {}, {}, {}, {}
+  local super, fn, terminals, remoteScreens, letters = {}, {}, {}, {}, {}
   for _, rule in ipairs(config.super) do
     local has = {}
     for _, mod in ipairs(rule.mods) do has[mod] = true end
@@ -21,6 +21,7 @@ function M.new(config)
     fn[at] = rule
   end
   for _, id in ipairs(config.terminals) do terminals[id] = true end
+  for _, id in ipairs(config.remoteScreens) do remoteScreens[id] = true end
   for letter in config.ctrlToCmd:gmatch(".") do letters[letter] = true end
   local keyCodes, systemKeys = config.appleKeys.keyCodes, config.appleKeys.systemKeys
 
@@ -34,6 +35,10 @@ function M.new(config)
   end
 
   local engine = {}
+  function engine.isRemoteScreen(_, app)
+    return remoteScreens[app or ""] or false
+  end
+
   function engine.read(_, raw)
     if raw.type == "systemDefined" then
       local key = systemKeys[raw.systemKey or ""]
@@ -61,11 +66,16 @@ function M.new(config)
       return "swallow"
     end
 
+    local remote = engine:isRemoteScreen(event.app)
+    if remote and event.ctrl then return "pass" end
+
     local apple = fn[chord(event.key, event.ctrl, event.alt, event.shift, event.leftCmd or event.rightCmd)]
     if apple then
       if event.repeated then return "swallow" end
       return begin(apple, event.key)
     end
+
+    if remote then return "pass" end
 
     if event.leftCmd and not event.rightCmd then
       local rule = super[chord(event.key, event.ctrl, event.alt, event.shift)]

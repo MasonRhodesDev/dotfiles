@@ -56,6 +56,8 @@ let
     "com.mitchellh.ghostty"
   ];
 
+  remoteScreens = [ "com.apple.ScreenSharing" ];
+
   shellCommand = command: [ "/bin/bash" "-c" command ];
   actionOf = b: if b.does ? run then { run = shellCommand b.does.run; } else b.does;
   fnAction = b: if b.mac ? press then { inherit (b.mac) press; } else { run = shellCommand b.mac.run; };
@@ -63,7 +65,7 @@ let
     { key = remapKey p.key; mods = remapMods p.mods; desc = "${b.desc} (${b.hypr})"; } // actionOf b;
 
   remap = {
-    inherit path terminals;
+    inherit path terminals remoteScreens;
     ctrlToCmd = "abcdefghijklmnopqrstuvwxyz";
     super = map chordRule taken;
     fn = map (b: fnRule b // { desc = "${b.desc} (${b.mac.chord})"; } // fnAction b // onRelease b) onAppleKey
@@ -176,6 +178,10 @@ let
     Hammerspoon also catches these everywhere, so no app receives them:
 
     ${lib.concatMapStrings (b: "- ${pretty b.hypr}: ${action b}\n") direct}
+    ## Remote screens
+
+    While Screen Sharing is in front, left Cmd and Ctrl belong to the computer it shows: none of the left Cmd chords and mouse drags above act on the Mac, and Ctrl stays Ctrl. The Apple keys of the function row still act on the Mac. Click another window to get the Mac's shortcuts back.
+
     ## Desktops
 
     Cmd+1 to Cmd+9 go to a desktop that exists. Add desktops with the plus button in Mission Control. A desktop key with no desktop behind it does nothing.
