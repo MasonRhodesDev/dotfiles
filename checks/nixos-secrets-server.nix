@@ -356,7 +356,7 @@ pkgs.testers.runNixOSTest {
         assert "podman-infisical: active" in client.succeed(ssh(DESKTOP, "root", "status"))
         for command in ("restore", "show-key", "show-setup-token", "lock-disk"):
             assert "only at the keyboard" in client.fail(ssh(PHONE, "root", command))
-        for command in ("", "id", "'status; id'", "'status $(id)'", "bash"):
+        for command in ("", "id", "'status; id'", "'status $(id)'", "'logs reads; id'", "bash"):
             out = client.fail(ssh(PHONE, "root", command))
             assert "uid=" not in out and "Actions over SSH" in out, (command, out)
         commit = "0" * 40

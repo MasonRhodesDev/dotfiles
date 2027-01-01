@@ -5,6 +5,16 @@ logger -t secrets-server-action -- "asked from $client: ${SSH_ORIGINAL_COMMAND:-
 
 from_admin=$([[ " $ADMINS " == *" $client "* ]] && echo yes || echo no)
 
+usage() {
+  echo "Actions over SSH: status, logs reads|logins|commands, restart, backup, reboot, update <commit>, rollback" >&2
+  exit 1
+}
+
+case $action in
+  status | restart | backup | reboot | rollback) [ ${#request[@]} -eq 1 ] || usage ;;
+  logs | update) [ ${#request[@]} -le 2 ] || usage ;;
+esac
+
 case $action in
   status | logs | restart | backup | reboot) ;;
   update | rollback)
@@ -21,8 +31,7 @@ case $action in
     export SECRETS_SERVER_TRUSTED=1
     ;;
   *)
-    echo "Actions over SSH: status, logs reads|logins|commands, restart, backup, reboot, update <commit>, rollback" >&2
-    exit 1
+    usage
     ;;
 esac
 
