@@ -144,6 +144,53 @@ The server decides what the key may do, so give the key a forced command there. 
 | `rsync --server ... . current/` | receives the files. The client deletes what is gone from the source, so add `--backup` and `--backup-dir` here to keep deleted and changed files. |
 | `report copy ok`, `report copy failed`, `report verify ok`, `report verify failed` | records the result. Raise the alert on the server, by the age of the last good copy, so that it also notices a copy that never ran. |
 
+## A copy of another machine
+
+On Linux, `private.machineCopy.<name>` copies the parts of another machine that exist nowhere else to this one each night. Without the option, nothing is installed.
+
+```nix
+private.machineCopy.devbox = {
+  server = "devbox.example.com";
+  folder = "/srv/copies/devbox";
+  alarmUrl = "http://alertmanager.example.com:9093/api/v2/alerts";
+  databases = [ ".config/app/state.sqlite" ];
+  parts = [ { path = ".config/app"; exclude = [ "/logs/" ]; } { path = "/var/lib/disk-health"; } ];
+  repos = [ "repos" ];
+  health = { path = "/var/lib/disk-health/sda.json"; known.pending = 8; };
+};
+```
+
+Paths on the other machine are relative to the home of the SSH login, or absolute. A path with `..` is refused.
+
+| Option | Is |
+|--------|----|
+| `server` | the SSH host, whose host key must be in `known_hosts`. It needs `git`, `python3`, `rsync` and `ionice`. |
+| `folder` | where the copies go. Each good run makes a new dated folder, and `latest` points at the newest. |
+| `alarmUrl` | the Alertmanager address that gets the alerts |
+| `databases` | SQLite files. Each is copied whole while it is in use, and left out of `parts`. |
+| `parts` | folders to copy, each with a `path` and an optional list of rsync `exclude` patterns |
+| `each`, `repos` | folders whose subfolders are copied one by one, without what a build can make again. In `repos`, commits that are on no remote also go into a git bundle under `unpushed`. |
+| `exclude`, `rebuilt` | the rsync patterns that are always left out, and those left out of `each` and `repos`. Optional. The defaults leave out common sign-in and key files, and folders such as `node_modules`. |
+| `calendar`, `rate` | the systemd calendar, 03:30 by default, and the rsync limit for the bandwidth, `8M` by default |
+| `maxAgeHours` | how old the last good copy may be, 30 by default |
+| `warnFreeGb`, `minFreeGb` | the free space that raises an alert, 80 by default, and the one that stops the copy, 60 by default |
+| `health.path` | the file that `dotfiles.nixos.diskHealth` writes on the other machine. One of `parts` must hold it. Optional. |
+| `health.known` | the counts that raise no alert: `pending`, `uncorrectable`, `reallocated`, `reported`. Each is 0 by default. |
+| `health.maxAgeHours` | how old that file may be, 48 by default |
+
+The program stores unchanged files once, as hard links, and never deletes a copy. So do not edit a file inside a copy, because the change would show in every copy that shares it. After each run it opens the databases, tests the git repositories and restores the bundles. Every 15 minutes it looks at the result and sends these alerts:
+
+| Alert | Means |
+|-------|-------|
+| `MachineCopyFailed` | the last run or its test failed |
+| `MachineCopyUnreadable` | files could not be read. The list is in `logs`. |
+| `MachineCopyOld` | there is no good copy from the last `maxAgeHours` |
+| `MachineCopySpace` | little space is free for the copies |
+| `MachineDiskWorse` | a count of the other machine's disk is above `health.known`, or the disk no longer calls itself healthy |
+| `MachineDiskUnwatched` | the counts are missing or old |
+
+This machine sends the alerts, so none arrives while it is off. A run that takes longer than six hours is stopped and counts as failed. A failed run starts again after 30 minutes, up to three times in all. The next one goes on from where it stopped.
+
 ## The screen of a desktop from another machine
 
 On an Arch desktop, `private.remoteScreen` runs the VNC server [ReFrame](https://reframe.alynx.one/), which shows the login screen and the lock screen too. Without the option, nothing is installed.
@@ -281,6 +328,10 @@ android-emulator-run bash
 Each run has its own virtual device and its own network. The emulator, `adb` and your command reach the internet, but not the machine's `localhost`, and no other user or run can reach them. An `adb` server on the shared `localhost` would let any user on the machine connect to the owner's sockets through `adb reverse`.
 
 The option adds nobody to the `kvm` group, because the udev rules of systemd let every user open `/dev/kvm`. It installs no Flutter and no SDK for builds. Projects pin those themselves, and `enableNixLd` lets their downloaded tools run. Setting the option accepts the Android SDK licenses, and the first build downloads the emulator and its system image from Google.
+
+### The health of a disk
+
+`dotfiles.nixos.diskHealth.devices = [ "/dev/sda" ];` reads the error counts of ATA disks once a day and after each boot. It writes them to `/var/lib/disk-health/<name>.json`, which every user can read. The file holds no serial number, and no self-test starts. `private.machineCopy` on another machine can copy the file and send an alert when a count rises.
 
 ### GitHub Actions runners
 

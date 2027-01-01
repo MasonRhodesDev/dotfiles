@@ -1,0 +1,26 @@
+umask 022
+folder=${STATE_DIRECTORY:?}
+failed=0
+for device in "$@"; do
+  file=$folder/$(basename "$device").json
+  answer=$(smartctl --json -H -A "$device") || true
+  if jq -e '
+    def count($id): (first(.ata_smart_attributes.table[] | select(.id == $id)) | .raw.value) // 0;
+    (.ata_smart_attributes.table | length > 0) as $known
+    | if $known and (.smart_status.passed | type) == "boolean" then {
+        time: now,
+        passed: .smart_status.passed,
+        pending: count(197),
+        uncorrectable: count(198),
+        reallocated: count(5),
+        reported: count(187)
+      } else error("no counts") end
+  ' <<< "$answer" > "$file.new"; then
+    mv "$file.new" "$file"
+  else
+    rm -f "$file.new"
+    echo "$device gave no error counts" >&2
+    failed=1
+  fi
+done
+exit "$failed"
