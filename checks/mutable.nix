@@ -44,6 +44,7 @@ let
     activation = pkgs.writeText "activation-ini" h.config.home.activation.dotfilesMutable.data;
     plan = h.config.home.file.".local/share/dotfiles/mutable-plan".source;
   };
+  topLevel = ini [ { dotfiles.mutable.".npmrc" = { strategy = "merge-ini"; mode = "0600"; text = "author=flake\n"; ini."".registry_authToken = "\${FIXTURE}"; }; } ];
   both = ini [ seed handler ];
   seedOnly = ini [ seed ];
   handlerOnly = ini [ handler ];
@@ -186,6 +187,28 @@ pkgs.runCommand "check-mutable" { nativeBuildInputs = [ pkgs.jq ]; } ''
   sed -i 's/=qbt-magnet.desktop$/=chosen.desktop/' "$mimeapps"
   ( set -euo pipefail; source ${seedOnly.activation} )
   expect "a line the flake set and the user changed stays when the flake stops declaring it" "$(sed -n 3p "$mimeapps")" x-scheme-handler/magnet=chosen.desktop
+
+  npmrc=$HOME/.npmrc
+  ( set -euo pipefail; source ${topLevel.activation} )
+  expect "a missing file without sections starts from the text and gains the key" "$(cat "$npmrc")" "$(printf '%s\n' author=flake 'registry_authToken=''${FIXTURE}')"
+  printf '%s\n' author=mine > "$npmrc"
+  ( set -euo pipefail; source ${topLevel.activation} )
+  expect "a file that was there keeps its lines and gains the key" "$(cat "$npmrc")" "$(printf '%s\n' author=mine 'registry_authToken=''${FIXTURE}')"
+  expect "plan lists nothing once the key is there" "$(${topLevel.plan})" "  none"
+  printf '%s\n' author=mine registry_authToken=fixture-literal '[section]' own=1 > "$npmrc"
+  expect "plan hides a token it replaces" "$(${topLevel.plan})" \
+    "$(printf '%s\n' '  ~/.npmrc: removes the line registry_authToken=(hidden)' '  ~/.npmrc: adds the line registry_authToken=(hidden)')"
+  live=$(cat "$npmrc")
+  for kept in '"//registry.example/:_authToken"=fixture-literal' '//registry.example/:_authToken[]=fixture-literal' 'proxy=http://user:fixture-literal@proxy.example/' '//registry.example/:_auth=$fixture-literal' fixture-literal; do
+    printf '%s\n%s' author=mine "$kept" > "$npmrc"
+    expect "plan lists no line the merge leaves alone when the last line has no newline: $kept" "$(${topLevel.plan})" "  ~/.npmrc: adds the line registry_authToken=(hidden)"
+  done
+  printf '%s' 'registry_authToken=$fixture-literal' > "$npmrc"
+  expect "plan hides a replaced value that starts with a dollar sign" "$(${topLevel.plan})" \
+    "$(printf '%s\n' '  ~/.npmrc: removes the line registry_authToken=(hidden)' '  ~/.npmrc: adds the line registry_authToken=(hidden)')"
+  printf '%s\n' "$live" > "$npmrc"
+  ( set -euo pipefail; source ${topLevel.activation} )
+  expect "a key before the first section is set in place" "$(cat "$npmrc")" "$(printf '%s\n' author=mine 'registry_authToken=''${FIXTURE}' '[section]' own=1)"
 
   echo "not json" > "$HOME/merged.json"
   activate

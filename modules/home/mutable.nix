@@ -18,7 +18,7 @@ let
         type = types.nullOr (types.attrsOf (types.attrsOf word));
         default = null;
         example = { "Default Applications"."x-scheme-handler/magnet" = "qbt-magnet.desktop"; };
-        description = "merge-ini only: keys by section that every switch sets, leaving every other line as it is, and removing a line it set before only while the line still holds what it set. text or source is the file it starts from when there is none. Several solutions can each set keys of the same file.";
+        description = "merge-ini only: keys by section that every switch sets, with \"\" for the lines before the first section, leaving every other line as it is, and removing a line it set before only while the line still holds what it set. text or source is the file it starts from when there is none. Several solutions can each set keys of the same file.";
       };
       adopt = mkOption {
         type = types.nullOr json.type;
@@ -48,7 +48,7 @@ let
       f.ini));
 
   iniNames = f: lib.all (name: builtins.match "[^]\t\n=[]+" name != null)
-    (lib.concatLists (lib.mapAttrsToList (section: keys: [ section ] ++ lib.attrNames keys) f.ini));
+    (lib.remove "" (lib.attrNames f.ini) ++ lib.concatMap lib.attrNames (lib.attrValues f.ini));
 
   valid = f:
     if f.strategy == "merge-ini" then
@@ -123,7 +123,7 @@ let
 
   plan = pkgs.writeShellScript "dotfiles-mutable-plan" ''
     plan() {
-      local strategy=$1 src=$2 rel=$3 adopted=$4 present=$5 keys=$6 dst=$HOME/$3 last after
+      local strategy=$1 src=$2 rel=$3 adopted=$4 present=$5 keys=$6 mode=$7 dst=$HOME/$3 last after
       last=''${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/mutable/$3
       [[ $present == - || -e $HOME/$present ]] || return 0
       case $strategy in
@@ -144,14 +144,16 @@ let
           if [[ ! -e $dst ]]; then
             echo "  ~/$rel: written, it does not exist yet"
           else
-            ${pkgs.diffutils}/bin/diff "$dst" <(${iniMerged "dst" "src" "keys" "last"}) \
+            ${pkgs.diffutils}/bin/diff <(${pkgs.gawk}/bin/awk 1 "$dst") <(${iniMerged "dst" "src" "keys" "last"}) \
+              | ${pkgs.gawk}/bin/awk -v private="$([[ $mode == *00 ]] && echo 1)" \
+                  'private && /^[<>] / { eq = index($0, "="); $0 = substr($0, 1, eq ? eq : 2) "(hidden)" } { print }' \
               | sed -n "s|^< |  ~/$rel: removes the line |p; s|^> |  ~/$rel: adds the line |p"
           fi ;;
       esac
     }
     {
     ${lib.concatStrings (lib.mapAttrsToList
-      (path: f: "plan ${f.strategy} ${contentOf path f} ${lib.escapeShellArg path} ${adoptedOf path f} ${presentOf f} ${keysOf path f}\n")
+      (path: f: "plan ${f.strategy} ${contentOf path f} ${lib.escapeShellArg path} ${adoptedOf path f} ${presentOf f} ${keysOf path f} ${f.mode}\n")
       config.dotfiles.mutable)}
     } | grep . || echo "  none"
   '';

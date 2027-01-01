@@ -145,7 +145,7 @@ fromSolutions // machineChecks // {
 
   infisical-projects = import ./infisical-projects.nix { inherit dot lib pkgs stub; };
 
-  credential-chain = import ./credential-chain.nix { inherit lib pkgs stub evalHome; };
+  credential-chain = import ./credential-chain.nix { inherit dot lib pkgs stub evalHome; };
 
   credential-delivery = import ./credential-delivery.nix { inherit lib pkgs stub evalHome; };
 

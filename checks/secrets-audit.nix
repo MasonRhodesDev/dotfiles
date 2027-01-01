@@ -51,6 +51,7 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
     export)
       [ "''${INFISICAL_TOKEN-}" = "token-$SENTINEL" ] && [ ! -e "$FAKE/down" ] || exit 1
       case " $* " in *" --path /github "*) ;; *) echo '[]'; exit 0 ;; esac
+      if [ -e "$FAKE/no-folder" ]; then echo "Message: Folder with path '/github' in environment 'example-env' was not found. Please ensure the environment slug and secret path is correct." >&2; exit 1; fi
       if [ -e "$FAKE/held" ]; then
         printf '[{"key": "PACKAGES_TOKEN", "value": "%s"}, {"key": "OTHER", "value": "%s"}]\n' "$SENTINEL" "$SENTINEL"
       else
@@ -191,6 +192,12 @@ pkgs.runCommand "check-secrets-audit" { nativeBuildInputs = [ pkgs.python3 ]; } 
   run "$laptop" --json
   expect packages.status '"missing"' "infisical has the folder but an empty PACKAGES_TOKEN"
   exits 0 "a missing secret"
+
+  new_home infisical-identity no-folder
+  run "$laptop" --json
+  expect packages.status '"missing"' "infisical has no folder for the secret"
+  case $(is packages.said.provider) in *unreachable*) fail "a folder that does not exist is not an unreachable provider" ;; esac
+  exits 0 "a folder that does not exist"
 
   new_home infisical-identity refuse
   run "$laptop" --json
