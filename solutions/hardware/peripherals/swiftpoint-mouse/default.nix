@@ -9,6 +9,7 @@
     home.file.".local/bin/swiftpoint-profile-osd" = { source = ./swiftpoint-profile-osd; executable = true; };
     dotfiles.fragments."hypr/local.lua" = lib.mkOrder 1550 ''
 
+      hl.config({ input = { numlock_by_default = true } })
       hl.bind("F20", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/swiftpoint-profile-osd"), { desc = "Mouse: Show Swiftpoint profile" })
     '';
   };

@@ -34,6 +34,10 @@
     home.file.".bashrc.d/05-uwsm-env.bashrc" = lib.mkIf (lib.elem "bash" machine.enabled) { source = ./05-uwsm-env.bashrc; };
 
     xdg.configFile."xdg-desktop-portal/hyprland-portals.conf".source = ./hyprland-portals.conf;
+    xdg.configFile."systemd/user/xdg-desktop-portal-hyprland.service.d/file-limit.conf".text = ''
+      [Service]
+      LimitNOFILE=524288
+    '';
     xdg.configFile."electron-flags.conf".source = ./electron-flags.conf;
 
     systemd.user.services.xdg-desktop-portal-login = {
