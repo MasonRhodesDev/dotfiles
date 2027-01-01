@@ -61,7 +61,7 @@ in
         mv "$work/$name" ${folder}/
         ${lib.optionalString sends ''
           [ -s ${folder}/send.key ] || ssh-keygen -q -t ed25519 -N "" -C secrets-server-backup -f ${folder}/send.key
-          ssh -i ${folder}/send.key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
+          ssh -F none -i ${folder}/send.key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile=${knownHosts} ${cfg.backup.target} "receive $name" < "${folder}/$name"
         ''}
         echo "$name" > ${folder}/last-good

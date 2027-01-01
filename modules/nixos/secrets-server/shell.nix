@@ -8,6 +8,15 @@ let
   byPassword = cfg.shell.secondFactor == "password";
   seconds = minutes: toString (minutes * 60);
 
+  oneSession = ''
+    mkdir "$XDG_RUNTIME_DIR/connection-$XDG_SESSION_ID" 2> /dev/null || {
+      echo "Each connection runs one session. Connect again." >&2
+      exit 1
+    }
+    connection=$PPID
+    trap '(sleep 0.3; kill "$connection") > /dev/null 2>&1 < /dev/null &' EXIT
+  '';
+
   actions = pkgs.writeShellApplication {
     name = "secrets-server";
     runtimeInputs = [ config.nix.package config.systemd.package config.services.postgresql.package pkgs.age pkgs.audit pkgs.coreutils pkgs.curl pkgs.git pkgs.gnugrep pkgs.gnutar pkgs.jq pkgs.util-linux ];
@@ -26,11 +35,12 @@ let
       ADMINS = toString cfg.admins;
       KEYBOARD_ONLY = toString (!byPassword);
     };
-    text = builtins.readFile ./remote.sh;
+    text = oneSession + builtins.readFile ./remote.sh;
   };
 
   session = pkgs.writeShellScript "secrets-server-session" ''
-    trap 'kill "$PPID"' EXIT
+    PATH=${pkgs.coreutils}/bin:$PATH
+    ${oneSession}
     ${pkgs.bashInteractive}/bin/bash --login
   '';
 in

@@ -1,5 +1,3 @@
-trap 'kill "$PPID"' EXIT
-
 read -r client _ <<< "${SSH_CONNECTION:?}"
 read -ra request <<< "${SSH_ORIGINAL_COMMAND:-}"
 action=${request[0]:-}

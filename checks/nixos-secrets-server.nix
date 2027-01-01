@@ -84,7 +84,7 @@ pkgs.testers.runNixOSTest {
 
   nodes.server = {
     imports = [ ../modules/nixos (network [ "192.0.2.1" ]) ] ++ lib.optional (part == "phone") {
-      environment.etc."secrets-server/login-password".source = pkgs.runCommand "fake-password-hash" { nativeBuildInputs = [ pkgs.mkpasswd ]; } "mkpasswd -m yescrypt fake-login > $out";
+      dotfiles.nixos.secretsServer.shell.passwordHashFile = toString (pkgs.runCommand "fake-password-hash" { nativeBuildInputs = [ pkgs.mkpasswd ]; } "mkpasswd -m yescrypt fake-login > $out");
       users.users.root.initialPassword = lib.mkForce null;
       dotfiles.nixos.secretsServer = {
         shell = {
@@ -131,6 +131,7 @@ pkgs.testers.runNixOSTest {
     imports = [ (network addresses) ];
     environment.systemPackages = [ pkgs.curl pkgs.infisical pkgs.jq pkgs.openssh pkgs.netcat ];
     environment.etc."ssh/fake_host_key" = { source = snakeOil.snakeOilEd25519PrivateKey; mode = "0400"; };
+    networking.firewall.allowedTCPPorts = [ 443 ];
     services.openssh = {
       enable = true;
       hostKeys = [ ];
@@ -248,7 +249,8 @@ pkgs.testers.runNixOSTest {
         name = server.succeed("cat /var/lib/secrets-server-backup/last-good").strip()
         client.succeed(f"head -c 21 /var/lib/vault/{name} | grep -q age-encryption.org")
         client.fail(f"grep -q PGDMP /var/lib/vault/{name}")
-        server.fail(f"ssh -i /var/lib/secrets-server-backup/send.key -o BatchMode=yes -o StrictHostKeyChecking=no vault@192.0.2.50 'receive {name}' < /dev/null")
+        refused = server.fail(f"ssh -F none -i /var/lib/secrets-server-backup/send.key -o BatchMode=yes -o StrictHostKeyChecking=no vault@192.0.2.50 'receive {name}' < /dev/null 2>&1")
+        assert "cannot overwrite existing file" in refused, refused
 
     with subtest("a restore on a machine with another key needs the key from paper"):
         key = server.succeed("secrets-server show-key").strip()
@@ -343,12 +345,12 @@ pkgs.testers.runNixOSTest {
             client.succeed(ssh(DESKTOP, user, command, options=shared, stdin="/root/in"))
             again = client.execute(f"ssh -F none -o ControlMaster=no -o BatchMode=yes -o ControlPath=/root/shared {user}@192.0.2.1 {command} < /root/in")
             assert again[0] != 0, again
-            client.fail(f"ssh -F none -O check -o ControlPath=/root/shared {user}@192.0.2.1")
+            client.wait_until_fails(f"ssh -F none -O check -o ControlPath=/root/shared {user}@192.0.2.1")
 
     with subtest("nothing started in the shell outlives it"):
         client.succeed("echo 'setsid nohup sleep 98765 > /dev/null 2>&1 &' > /root/in")
         client.succeed(ssh(DESKTOP, "${owner}", stdin="/root/in"))
-        server.wait_until_fails("pgrep -f 'sleep 98765'", timeout=20)
+        server.wait_until_fails("pgrep -f '[s]leep 98765'", timeout=20)
 
     with subtest("root over SSH does the listed actions and nothing else"):
         assert "podman-infisical: active" in client.succeed(ssh(DESKTOP, "root", "status"))
@@ -422,10 +424,9 @@ pkgs.testers.runNixOSTest {
         assert server.succeed("secrets-server show-key").strip() in client.succeed(ssh(PHONE, "root", "show-key"))
 
     with subtest("the server opens no connection into the network it is plugged into"):
-        client.succeed("systemd-run nc -lk 443")
-        client.wait_until_succeeds("nc -z 192.0.2.10 443")
-        server.fail("${pkgs.netcat}/bin/nc -z -w 3 192.0.2.10 443")
         server.succeed("${pkgs.netcat}/bin/nc -z -w 3 192.0.2.50 22")
+        server.fail("${pkgs.netcat}/bin/nc -z -w 3 192.0.2.10 22")
+        server.succeed("nft flush chain inet secrets-server output", "${pkgs.netcat}/bin/nc -z -w 3 192.0.2.10 22")
     '';
   }.${part};
 }
