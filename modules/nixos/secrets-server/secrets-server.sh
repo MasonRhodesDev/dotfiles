@@ -1,6 +1,7 @@
 state=/var/lib/secrets-server
 backups=/var/lib/secrets-server-backup
 profile=/nix/var/nix/profiles/system
+units=(postgresql redis-infisical podman-infisical nginx auditd sshd nftables)
 
 die() {
   echo "$*" >&2
@@ -19,17 +20,34 @@ answers() {
   return 1
 }
 
+works() {
+  local unit
+  answers || return 1
+  for unit in "${units[@]}"; do
+    if ! systemctl is-active --quiet "$unit" || [ "$(systemctl show -P ReloadResult "$unit")" != success ]; then
+      echo "$unit failed."
+      return 1
+    fi
+  done
+}
+
+switch_to() {
+  local code=0 some_unit_failed=4
+  "$1/bin/switch-to-configuration" switch || code=$?
+  [ "$code" = 0 ] || [ "$code" = "$some_unit_failed" ]
+}
+
 activate() {
   local rules=etc/systemd/system/audit-rules-nixos.service before
   before=$(readlink -f "/run/current-system/$rules")
-  nix-env --profile "$profile" --set "$1"
-  "$1/bin/switch-to-configuration" switch || return
+  nix-env --profile "$profile" --set "$1" || return
+  switch_to "$1" || return
   [ "$before" = "$(readlink -f "$1/$rules")" ] || echo "The audit system is locked until a restart. Run reboot to apply its changes."
 }
 
 status() {
   local unit
-  for unit in postgresql redis-infisical podman-infisical nginx auditd sshd; do
+  for unit in "${units[@]}"; do
     echo "$unit: $(systemctl is-active "$unit" || true)"
   done
   echo "last good backup: $(cat "$backups/last-good" 2> /dev/null || echo none)"
@@ -54,12 +72,12 @@ update() {
   next=$(nix build --no-link --print-out-paths --no-write-lock-file \
     --override-input private "$PRIVATE" \
     "$FLAKE?rev=$commit#nixosConfigurations.$HOST_NAME.config.system.build.toplevel") || die "The build failed, so nothing was changed."
-  if activate "$next" && answers; then
+  if activate "$next" && works; then
     echo "Running $commit."
     return 0
   fi
   activate "$previous" || true
-  die "The new version did not answer, so the old one is back. If it does not answer either, restore the backup that was just made."
+  die "The new version does not work, so the old one is back. If Infisical does not answer now either, restore the backup that was just made."
 }
 
 in_background() {
@@ -130,8 +148,7 @@ case $action in
   rollback)
     if [ -n "${SECRETS_SERVER_CHANGE:-}" ]; then
       nix-env --profile "$profile" --rollback
-      "$profile/bin/switch-to-configuration" switch
-      answers
+      if ! switch_to "$profile" || ! works; then die "The rollback did not work. Look at status."; fi
     else
       in_background rollback
     fi

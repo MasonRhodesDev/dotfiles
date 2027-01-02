@@ -105,8 +105,17 @@ pkgs.testers.runNixOSTest {
         security.audit.rules = [ "-a always,exit -F arch=b64 -S settimeofday -k clock" ];
         systemd.services.auditd.environment.NEXT = "yes";
       };
+      waits-for-cut.configuration.systemd.services.wait-for-cut = {
+        wantedBy = [ "multi-user.target" ];
+        path = [ pkgs.gnugrep ];
+        serviceConfig = { Type = "oneshot"; RemainAfterExit = true; TimeoutStartSec = 300; };
+        script = "until systemctl list-units --state=failed --no-legend --plain 'session-*.scope' | grep .; do sleep 1; done";
+      };
+      broken-web.configuration.systemd.services.nginx.preStart = lib.mkForce "exit 1";
+      broken-wall.configuration.systemd.services.nftables.serviceConfig.ExecReload = lib.mkForce "${pkgs.coreutils}/bin/false";
     };
     virtualisation = { memorySize = 3072; cores = 4; diskSize = 8192; };
+    boot.loader.grub.enable = false;
     services.openssh.authorizedKeysFiles = lib.mkForce [ "/run/test-keys/%u" ];
     dotfiles.nixos = {
       hostName = "server";
@@ -408,19 +417,55 @@ pkgs.testers.runNixOSTest {
         server.fail(reload)
         assert "immutable" in server.succeed("journalctl -b --no-pager -t auditctl")
 
-    with subtest("an idle shell ends, and a busy one ends at the limit"):
+    GIT = "${pkgs.git}/bin/git -C /root/flake -c user.name=test -c user.email=test@example.com"
+
+    def commit_of(name):
+        system = server.succeed(f"readlink -f {first}/specialisation/{name}").strip()
+        server.succeed(f"cat > /root/flake/flake.nix <<'EOF'\n{{ outputs = _: {{ nixosConfigurations.server.config.system.build.toplevel = builtins.appendContext \"{system}\" {{ \"{system}\" = {{ path = true; }}; }}; }}; }}\nEOF")
+        server.succeed(f"{GIT} add flake.nix", f"{GIT} commit -qm {name}")
+        return system, server.succeed(f"{GIT} rev-parse HEAD").strip()
+
+    def running():
+        return server.succeed("readlink -f /run/current-system").strip()
+
+    server.succeed(
+        "${pkgs.git}/bin/git config --system url.file:///root/flake.insteadOf https://example.com/you/dotfiles",
+        "${pkgs.git}/bin/git init -q /root/flake",
+        f"nix-env --profile /nix/var/nix/profiles/system --set {first}",
+    )
+    server.execute("systemctl start secrets-server-backup.service")
+    sender = server.succeed("cat /var/lib/secrets-server-backup/send.key.pub").strip()
+    client.succeed(f"echo 'restrict,command=\"${receive}\" {sender}' > /run/vault-keys; chmod 644 /run/vault-keys")
+
+    with subtest("an idle shell ends, a busy one ends at the limit, and an update that runs meanwhile stays"):
         client.succeed("rm -f /root/idle /root/busy")
         idle = ssh(DESKTOP, "${owner}", stdin="/dev/stdin")
         begin = int(client.succeed("date +%s"))
         for name, feed in (("idle", "sleep 170"), ("busy", "for i in $(seq 34); do echo date; sleep 5; done")):
             client.succeed(f"cat > /root/{name}.sh <<'EOF'\n({feed}) | ({idle}; date +%s > /root/{name})\nEOF")
             client.succeed(f"systemd-run --setenv=PATH=$PATH sh /root/{name}.sh")
+        system, commit = commit_of("waits-for-cut")
+        out = server.succeed(f"secrets-server update {commit} 2>&1")
         ended = {}
         for name in ("idle", "busy"):
             client.wait_until_succeeds(f"test -s /root/{name}", timeout=200)
             ended[name] = int(client.succeed(f"cat /root/{name}")) - begin
         print(f"ended after {ended}")
         assert 55 <= ended["idle"] <= 100 < ended["busy"] <= 150, ended
+        assert "warning: the following units failed: session-" in out and f"Running {commit}." in out, out
+        assert running() == system
+
+    with subtest("rollback goes back to the system before"):
+        client.succeed(ssh(PHONE, "root", "rollback"))
+        assert running() == first
+
+    with subtest("an update that breaks a needed service is undone"):
+        for broken, unit in (("broken-web", "nginx"), ("broken-wall", "nftables")):
+            system, commit = commit_of(broken)
+            out = client.fail(ssh(PHONE, "root", f"update {commit}"))
+            assert f"{unit} failed." in out and "the old one is back" in out, out
+            assert running() == first
+            server.succeed("systemctl is-active nginx nftables")
     '';
     phone = common + ''
     start_all()

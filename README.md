@@ -130,7 +130,7 @@ The shell takes only SSH keys on a hardware key, with a touch and the PIN for ea
 |--------|------|------|
 | `status`, `restart`, `backup`, `reboot` | what the name says | `admins` and `shell.addresses` |
 | `logs reads`, `logs logins`, `logs commands` | shows the last 200 lines | `admins` and `shell.addresses` |
-| `update <commit>` | makes a backup, builds that commit of `update.flake`, switches to it, and goes back if Infisical does not answer. The audit system is locked until a restart, so its changes wait for `reboot` | `admins` |
+| `update <commit>` | makes a backup, builds that commit of `update.flake`, switches to it, and goes back if Infisical does not answer or a service it needs has failed. Other failed units, such as a login session that hit its limit, do not undo it. The audit system is locked until a restart, so its changes wait for `reboot` | `admins` |
 | `rollback` | switches to the system before this one | `admins` |
 
 Put a device where agents run in `shell.addresses`, not in `admins`. An agent there can type into a shell you have open, can read your PIN as you type it, and can use a touch you meant for something else. It then gets what that shell or that one action can do, but it cannot change what runs on the server.
