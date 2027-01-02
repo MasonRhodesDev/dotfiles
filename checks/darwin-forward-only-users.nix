@@ -3,10 +3,11 @@ let
   system = stub.stub-thin-mac.configuration.config;
   owner = stub.stub-thin-mac.user.name;
   etc = name: pkgs.writeText (baseNameOf name) system.environment.etc.${name}.text;
+  account = "tunnel";
   without = stub.stub-work-mac-server.configuration.config;
 in
 assert lib.hasPrefix "restrict,port-forwarding,from=\"192.0.2.10\" ssh-ed25519 " (lib.head system.users.users.tunnel.openssh.authorizedKeys.keys);
-assert system.users.users.tunnel.isHidden && lib.hasInfix "dscl . -create /Users/tunnel IsHidden 1" system.system.activationScripts.users.text;
+assert system.users.users.tunnel.isHidden && lib.hasInfix "dscl . -create /Users/${account} IsHidden 1" system.system.activationScripts.users.text;
 assert system.users.knownUsers == [ "tunnel" ] && system.users.users.tunnel.shell == null && system.users.users.tunnel.home == null;
 assert lib.hasInfix "dseditgroup -o edit -a tunnel -t user com.apple.access_ssh" system.system.activationScripts.postActivation.text;
 assert without.users.knownUsers == [ ] && !lib.hasInfix "Match User" without.services.openssh.extraConfig;
