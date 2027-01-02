@@ -171,6 +171,8 @@ fromSolutions // machineChecks // {
 
   nixos-forward-only-users = import ./nixos-forward-only-users.nix { inherit lib pkgs stub; };
 
+  darwin-forward-only-users = import ./darwin-forward-only-users.nix { inherit lib pkgs stub; };
+
   disk-health = import ./disk-health.nix { inherit lib pkgs stub; };
 
   nixos-secrets-server-web = import ./nixos-secrets-server.nix { inherit inputs pkgs; part = "web"; };
