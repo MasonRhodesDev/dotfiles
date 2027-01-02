@@ -2,6 +2,7 @@
 let
   inherit (lib) mkOption types;
   users = config.dotfiles.nixos.forwardOnlyUsers;
+  forwardOnly = import ../forward-only-users.nix { inherit lib; };
 in
 {
   options.dotfiles.nixos.forwardOnlyUsers = mkOption {
@@ -33,24 +34,9 @@ in
       (name: user: {
         isSystemUser = true;
         group = name;
-        openssh.authorizedKeys.keys = map (key: "restrict,port-forwarding,from=\"${lib.concatStringsSep "," user.from}\" ${key}") user.authorizedKeys;
+        openssh.authorizedKeys.keys = forwardOnly.authorizedKeys user;
       })
       users;
-    services.openssh.extraConfig = lib.mkAfter (lib.concatStrings (lib.mapAttrsToList
-      (name: user: ''
-        Match User ${name}
-          AuthenticationMethods publickey
-          AllowTcpForwarding local
-          AllowStreamLocalForwarding no
-          AllowAgentForwarding no
-          PermitOpen ${toString user.permitOpen}
-          PermitListen none
-          PermitTTY no
-          PermitTunnel no
-          X11Forwarding no
-          ForceCommand ${pkgs.coreutils}/bin/false
-        Match all
-      '')
-      users));
+    services.openssh.extraConfig = lib.mkAfter (forwardOnly.sshdConfig "${pkgs.coreutils}/bin/false" users);
   };
 }

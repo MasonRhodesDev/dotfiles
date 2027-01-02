@@ -146,6 +146,26 @@ The server decides what the key may do, so give the key a forced command there. 
 
 ## A copy of another machine
 
+On a Mac, `private.forwardOnlyUsers.<name>` lets another machine log in over SSH to reach a few local ports and nothing else: no shell, no command, no other port and no Unix socket. Remote Login must be on. Without the option, nothing is created.
+
+```nix
+private.forwardOnlyUsers.tunnel = {
+  uid = 550;
+  authorizedKeys = [ "ssh-ed25519 <public key>" ];
+  from = [ "192.0.2.10" ];
+  permitOpen = [ "127.0.0.1:8080" ];
+};
+```
+
+| Key | Is |
+|-----|----|
+| `private.forwardOnlyUsers.<name>.uid` | a free user ID from 502 up. nix-darwin never deletes an account below that. |
+| `private.forwardOnlyUsers.<name>.authorizedKeys` | public keys without options in front |
+| `private.forwardOnlyUsers.<name>.from` | the addresses or networks the keys work from |
+| `private.forwardOnlyUsers.<name>.permitOpen` | the host and port pairs that connections may go to |
+
+macOS lets a switch create or delete the account only from a graphical session, or over SSH when Remote Login allows full disk access for remote users. To remove the account, drop the entry and keep its name in `private.removedForwardOnlyUsers` for one switch.
+
 On Linux, `private.machineCopy.<name>` copies the parts of another machine that exist nowhere else to this one each night. Without the option, nothing is installed.
 
 ```nix
