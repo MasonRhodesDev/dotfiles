@@ -11,6 +11,9 @@ let
   refused = name: change: lib.assertMsg (problems { ${name} = good // change; } [ ] > 0) "accepted: ${name} ${builtins.toJSON change}";
   script = name: text: pkgs.writeText name "set -e\n${text}\necho reached-the-end\n";
   guard = script "guard" (forwardOnly.darwinGuard { users.tunnel = good; removed = [ "former" ]; });
+  lock = script "lock" (forwardOnly.darwinLock { tunnel = good; });
+  leave = script "leave" (forwardOnly.darwinLeave [ "former" ]);
+  between = first: second: text: lib.hasInfix second (lib.last (lib.splitString first text));
   finish = script "finish" (forwardOnly.darwinFinish { tunnel = good; });
 in
 assert problems { tunnel = good; } [ "former" ] == 0;
@@ -19,6 +22,7 @@ assert lib.all (value: refused "tunnel" { from = value; }) [ [ ] [ "" ] [ "a\" b
 assert lib.all (name: refused name { }) [ "*" "a,b" "a b" "-a" "" owner ];
 assert refused "tunnel" { uid = 501; } && refused "tunnel" { uid = null; };
 assert problems { } [ owner ] > 0 && problems { } [ "a b" ] > 0;
+assert between "sysadminctl -addUser" "could not be closed to passwords" system.system.activationScripts.users.text;
 assert lib.hasInfix "exists with the uid" system.system.checks.text && !lib.hasInfix "exists with the uid" without.system.checks.text;
 assert lib.hasInfix "id -u tunnel 2>/dev/null)\" = 550 ]" system.system.activationScripts.postActivation.text;
 assert lib.hasPrefix "restrict,port-forwarding,from=\"192.0.2.10\" ssh-ed25519 " (lib.head system.users.users.tunnel.openssh.authorizedKeys.keys);
@@ -61,17 +65,22 @@ pkgs.runCommand "check-darwin-forward-only-users" { nativeBuildInputs = [ pkgs.o
   echo "dscl $*" >> "$CALLS"
   case "$*" in
     *UserShell) echo "UserShell: $SHELL_OF_FORMER" ;;
-    *-create*) [ -z "$DSCL_FAILS" ] ;;
+    *-read*AuthenticationAuthority) cat "$CREDENTIAL" 2>/dev/null ;;
+    *-read*Password) cat "$MARKER" ;;
+    *-authonly*) [ -e "$CREDENTIAL" ] ;;
+    *-delete*AuthenticationAuthority) [ -z "$DSCL_FAILS" ] && rm -f "$CREDENTIAL" ;;
+    *-create*Password*) [ -z "$DSCL_FAILS" ] && echo "Password: *" > "$MARKER" ;;
   esac
   FAKE
   cat > fake/dseditgroup <<'FAKE'
   #!${pkgs.runtimeShell}
   echo "dseditgroup $*" >> "$CALLS"
-  [ "$2" != checkmember ]
+  case "$*" in *"checkmember -m tunnel"*) exit 1 ;; *"-a tunnel"*) [ -z "$DSCL_FAILS" ] ;; esac
   FAKE
   sed -i 's/^  //' fake/*
   chmod +x fake/*
-  export ACCOUNTS=$PWD/accounts CALLS=$PWD/calls SHELL_OF_FORMER=/usr/bin/false DSCL_FAILS=
+  export ACCOUNTS=$PWD/accounts CALLS=$PWD/calls SHELL_OF_FORMER=/usr/bin/false DSCL_FAILS= CREDENTIAL=$PWD/credential MARKER=$PWD/marker
+  created() { echo "AuthenticationAuthority: ;ShadowHash;" > credential; echo "Password: ********" > marker; }
   runs() { : > calls; PATH=$PWD/fake:$PATH ${pkgs.runtimeShell} "$1" > said 2>&1 && grep -qx reached-the-end said; }
 
   runs ${guard} || fail "the switch stops although no account exists yet: $(cat said)"
@@ -81,13 +90,21 @@ pkgs.runCommand "check-darwin-forward-only-users" { nativeBuildInputs = [ pkgs.o
   if SHELL_OF_FORMER=/bin/zsh runs ${guard}; then fail "an account with a login shell would be deleted"; fi
   echo 502 > accounts/tunnel
   if runs ${guard}; then fail "the switch goes on although the name belongs to another account"; fi
-  runs ${finish} && [ ! -s calls ] || fail "the account of somebody else is changed: $(cat calls)"
+  created
+  runs ${finish} && [ ! -s calls ] || fail "the account of somebody else joins a group: $(cat calls)"
+  runs ${lock} && [ ! -s calls ] && [ -e credential ] || fail "the account of somebody else is locked: $(cat calls)"
   rm accounts/tunnel
   echo 550 > accounts/other
   if runs ${guard}; then fail "the switch goes on although the uid belongs to another account"; fi
   rm accounts/other
   echo 550 > accounts/tunnel
-  runs ${finish} && grep -q -- "-create /Users/${account} Password" calls && grep -q -- "-o edit -a tunnel" calls || fail "the account is not finished: $(cat calls)"
-  DSCL_FAILS=yes runs ${finish} && grep -q "could not be disabled" said || fail "a refused change stops the switch: $(cat said)"
+  runs ${lock} && [ ! -e credential ] && grep -qx "Password: [*]" marker || fail "a new account keeps its credential: $(cat said calls)"
+  runs ${lock} && ! grep -qE -- "-(create|delete)" calls || fail "a locked account is changed again: $(cat calls)"
+  created
+  if DSCL_FAILS=yes runs ${lock}; then fail "the switch goes on with an account that takes passwords"; fi
+  grep -qxF "dscl . -delete /Users/${account}" calls || fail "an account that cannot be locked stays"
+  runs ${finish} && grep -q -- "-o edit -a tunnel" calls || fail "the account cannot use Remote Login: $(cat calls)"
+  DSCL_FAILS=yes runs ${finish} && grep -q "could not be allowed" said || fail "a refused change stops the switch: $(cat said)"
+  runs ${leave} && grep -q -- "-o edit -d former" calls || fail "a deleted account stays in the group: $(cat calls)"
   touch $out
 ''

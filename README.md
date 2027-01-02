@@ -165,7 +165,7 @@ private.forwardOnlyUsers.tunnel = {
 | `private.forwardOnlyUsers.<name>.permitOpen` | the `host:port` pairs that connections may go to, each with one port |
 | `private.removedForwardOnlyUsers` | names of accounts that the next switch deletes |
 
-The account is hidden, is in the group `staff`, and has `/var/empty` as home and `/usr/bin/false` as shell. A switch stops before it changes anything when the name or the number belongs to another account, or when an account to delete has a login shell.
+The account takes no password: the switch removes its credential right after it creates it, tries an empty password, and deletes the account again when that could work. It is hidden, is in the group `staff`, and has `/var/empty` as home and `/usr/bin/false` as shell. A switch stops before it changes anything when the name or the number belongs to another account, or when an account to delete has a login shell.
 
 macOS lets a switch create or delete the account only from a graphical session, or over SSH when Remote Login allows full disk access for remote users. To remove the account, drop the entry and keep its name in `private.removedForwardOnlyUsers` for one switch.
 

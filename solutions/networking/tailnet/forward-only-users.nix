@@ -22,6 +22,10 @@
         users);
       services.openssh.extraConfig = lib.mkIf (users != { }) (lib.mkAfter (forwardOnly.sshdConfig "/usr/bin/false" users));
       system.checks.text = lib.mkIf (users != { } || removed != [ ]) (lib.mkBefore (forwardOnly.darwinGuard { inherit users removed; }));
+      system.activationScripts.users.text = lib.mkMerge [
+        (lib.mkIf (removed != [ ]) (lib.mkBefore (forwardOnly.darwinLeave removed)))
+        (lib.mkIf (users != { }) (lib.mkAfter (forwardOnly.darwinLock users)))
+      ];
       system.activationScripts.postActivation.text = lib.mkIf (users != { }) (lib.mkOrder 2000 (forwardOnly.darwinFinish users));
     };
 }

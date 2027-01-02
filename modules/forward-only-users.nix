@@ -72,15 +72,36 @@ in
       '')
       removed;
 
+  darwinLock = users: lib.concatStrings (lib.mapAttrsToList
+    (name: user: ''
+      open_to_passwords() {
+        dscl . -read /Users/${name} AuthenticationAuthority 2>/dev/null | grep -q '^AuthenticationAuthority:' ||
+          [ "$(dscl . -read /Users/${name} Password 2>/dev/null)" != "Password: *" ] ||
+          dscl . -authonly ${name} "" >/dev/null 2>&1
+      }
+      if [ "$(id -u ${name} 2>/dev/null)" = ${toString user.uid} ] && open_to_passwords; then
+        dscl . -delete /Users/${name} ShadowHashData >/dev/null 2>&1 || true
+        dscl . -delete /Users/${name} AuthenticationAuthority >/dev/null 2>&1 || true
+        dscl . -create /Users/${name} Password '*' || true
+        if open_to_passwords; then
+          dscl . -delete /Users/${name} || true
+          echo "error: ${name} could not be closed to passwords, so the account is deleted again" >&2
+          exit 1
+        fi
+      fi
+    '')
+    users);
+
+  darwinLeave = lib.concatMapStrings (name: ''
+    if dseditgroup -o checkmember -m ${name} com.apple.access_ssh >/dev/null 2>&1; then
+      dseditgroup -o edit -d ${name} -t user com.apple.access_ssh || echo "warning: ${name} is still listed in com.apple.access_ssh" >&2
+    fi
+  '');
+
   darwinFinish = users: lib.concatStrings (lib.mapAttrsToList
     (name: user: ''
-      if [ "$(id -u ${name} 2>/dev/null)" = ${toString user.uid} ]; then
-        if [ "$(dscl . -read /Users/${name} Password 2>/dev/null)" != "Password: *" ]; then
-          dscl . -create /Users/${name} Password '*' || echo "warning: the password of ${name} could not be disabled" >&2
-        fi
-        if dseditgroup -o read com.apple.access_ssh >/dev/null 2>&1 && ! dseditgroup -o checkmember -m ${name} com.apple.access_ssh >/dev/null 2>&1; then
-          dseditgroup -o edit -a ${name} -t user com.apple.access_ssh || echo "warning: ${name} could not be allowed to use Remote Login" >&2
-        fi
+      if [ "$(id -u ${name} 2>/dev/null)" = ${toString user.uid} ] && dseditgroup -o read com.apple.access_ssh >/dev/null 2>&1 && ! dseditgroup -o checkmember -m ${name} com.apple.access_ssh >/dev/null 2>&1; then
+        dseditgroup -o edit -a ${name} -t user com.apple.access_ssh || echo "warning: ${name} could not be allowed to use Remote Login" >&2
       fi
     '')
     users);
