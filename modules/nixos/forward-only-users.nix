@@ -20,7 +20,7 @@ in
           description = "Addresses or networks the keys work from.";
         };
         permitOpen = mkOption {
-          type = types.nonEmptyListOf (types.strMatching "[^ :*]+:[0-9]+");
+          type = types.nonEmptyListOf (types.strMatching forwardOnly.destination);
           example = [ "127.0.0.1:8080" ];
           description = "The host:port pairs that connections may go to.";
         };

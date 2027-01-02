@@ -144,7 +144,7 @@ The server decides what the key may do, so give the key a forced command there. 
 | `rsync --server ... . current/` | receives the files. The client deletes what is gone from the source, so add `--backup` and `--backup-dir` here to keep deleted and changed files. |
 | `report copy ok`, `report copy failed`, `report verify ok`, `report verify failed` | records the result. Raise the alert on the server, by the age of the last good copy, so that it also notices a copy that never ran. |
 
-## A copy of another machine
+## A tunnel user on a Mac
 
 On a Mac, `private.forwardOnlyUsers.<name>` lets another machine log in over SSH to reach a few local ports and nothing else: no shell, no command, no other port and no Unix socket. Remote Login must be on. Without the option, nothing is created.
 
@@ -162,9 +162,14 @@ private.forwardOnlyUsers.tunnel = {
 | `private.forwardOnlyUsers.<name>.uid` | a free user ID from 502 up. nix-darwin never deletes an account below that. |
 | `private.forwardOnlyUsers.<name>.authorizedKeys` | public keys without options in front |
 | `private.forwardOnlyUsers.<name>.from` | the addresses or networks the keys work from |
-| `private.forwardOnlyUsers.<name>.permitOpen` | the host and port pairs that connections may go to |
+| `private.forwardOnlyUsers.<name>.permitOpen` | the `host:port` pairs that connections may go to, each with one port |
+| `private.removedForwardOnlyUsers` | names of accounts that the next switch deletes |
+
+The account is hidden, is in the group `staff`, and has `/var/empty` as home and `/usr/bin/false` as shell. A switch stops before it changes anything when the name or the number belongs to another account, or when an account to delete has a login shell.
 
 macOS lets a switch create or delete the account only from a graphical session, or over SSH when Remote Login allows full disk access for remote users. To remove the account, drop the entry and keep its name in `private.removedForwardOnlyUsers` for one switch.
+
+## A copy of another machine
 
 On Linux, `private.machineCopy.<name>` copies the parts of another machine that exist nowhere else to this one each night. Without the option, nothing is installed.
 
