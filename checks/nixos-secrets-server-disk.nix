@@ -90,7 +90,11 @@ pkgs.testers.runNixOSTest {
 
       def boots(system):
           machine.succeed(f"{system}/bin/switch-to-configuration boot", "sync")
+          output = machine.serial_thread
+          assert output
           machine.crash()
+          output.join(timeout=60)
+          assert not output.is_alive(), "a process of the crashed machine is still running"
           machine.start()
 
       machine.wait_for_unit("multi-user.target")
