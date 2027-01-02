@@ -219,7 +219,7 @@ private.remoteScreen = {
 
 ## Personal skills for Claude Code
 
-`private.claudeSkills.<name>` in a machine's entry names a skill folder in the private repository. A machine with Claude Code gets it as `~/.claude/skills/<name>`, read-only.
+`private.claudeSkills.<name>` in a machine's entry names a skill folder in the private repository. A machine with Claude Code gets it as `~/.claude/skills/<name>`, read-only. `<name>` must be one folder name that no installed skill uses, otherwise the build stops with a message.
 
 ```nix
 private.claudeSkills.example = ../skills/example;

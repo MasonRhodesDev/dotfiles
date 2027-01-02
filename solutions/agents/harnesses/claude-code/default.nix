@@ -48,8 +48,24 @@ in
         (builtins.readFile ./CLAUDE.md);
       slackMcp = machine.traits.profile == "work";
       slackTokens = [ "slack/user-token" "slack/xoxc-token" "slack/xoxd-token" ];
+      skills = machine.private.claudeSkills or { };
+      homeTargets = map (f: f.target) (lib.filter (f: f.enable) (lib.attrValues config.home.file));
+      covered = name: lib.filter (lib.hasPrefix ".claude/skills/${name}/") homeTargets;
     in
     {
+      assertions = lib.concatMap
+        (name: [
+          {
+            assertion = builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" name != null;
+            message = "private.claudeSkills.${builtins.toJSON name}: the name must be one folder name.";
+          }
+          {
+            assertion = covered name == [ ];
+            message = "private.claudeSkills.${builtins.toJSON name} would replace ${toString (covered name)}, which another solution installs. Use another name.";
+          }
+        ])
+        (lib.attrNames skills);
+
       dotfiles.credentials = lib.mkIf slackMcp {
         "slack/user-token" = {
           description = "Slack user token (xoxp-) for slack-mcp-server. Without it, slack/xoxc-token and slack/xoxd-token together do.";
@@ -106,7 +122,7 @@ in
           source = pkgs.writeShellScript "slack-mcp" ''exec ${config.dotfiles.withCredentials slackTokens} ${pkgs.runtimeShell} ${./slack-mcp} "$@"'';
           executable = true;
         };
-      } // lib.mapAttrs' (name: source: lib.nameValuePair ".claude/skills/${name}" { inherit source; }) (machine.private.claudeSkills or { });
+      } // lib.mapAttrs' (name: source: lib.nameValuePair ".claude/skills/${name}" { inherit source; }) skills;
 
       home.activation.claudeCode = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         if [[ ! -v DRY_RUN ]]; then

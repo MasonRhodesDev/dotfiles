@@ -26,6 +26,11 @@ let
   noRoot = variant "headless" "headless without a build root" (withoutPrivate "ephBuildRoot");
   noCap = variant "headless" "headless without a herdr memory cap" (withoutPrivate "herdrMemoryMax");
   laptop = variant "laptop" "work laptop" (e: e);
+  withSkill = name: change: variant "laptop" "work laptop with the skill ${name}" (entry:
+    let e = change entry; in
+    e // { private = e.private // { claudeSkills.${name} = ../private-stub/skills/example; }; });
+  accepts = name: change: (builtins.tryEval (has (withSkill name change) ".claude/skills/${name}")).success;
+  keep = e: e;
   laptopNoKeyring = variant "laptop" "work laptop without the keyring" (without [ "keyring" ]);
   laptopNoClaude = variant "laptop" "work laptop without claude-code" (without [ "claude-code" ]);
   personal = variant "desktop" "personal desktop" (e: e);
@@ -59,6 +64,11 @@ lib.concatMap (id: holds "the headless stub enables ${id}, so its gates are chec
 ++ holds "headless: herdr's memory cap from the machine entry" (memoryCap host == "[Service]\nMemoryMax=4G\n")
 ++ holds "headless: the personal skill from the machine entry" (has host ".claude/skills/example")
 ++ holds "without claude-code: no personal skill" (!(has noClaude ".claude/skills/example"))
+++ holds "the work laptop accepts a personal skill with a free name" (has (withSkill "example" keep) ".claude/skills/example")
+++ holds "the work laptop installs the infisical-secrets skill" (has laptop ".claude/skills/infisical-secrets/SKILL.md")
+++ holds "a personal skill cannot replace the infisical-secrets skill" (!(accepts "infisical-secrets" keep))
+++ holds "without infisical-sync, a personal skill can have that name" (has (withSkill "infisical-secrets" (without [ "infisical-sync" ])) ".claude/skills/infisical-secrets")
+++ holds "a personal skill's name is one folder name" (!(accepts "../CLAUDE.md" keep) && !(accepts "a/b" keep))
 ++ holds "without claude-code: no session map and no build guard" (noSessionMap noClaude && noGuard noClaude)
 ++ holds "without claude-code: herdr-resume and the cargo shim stay" (resume noClaude && offload noClaude)
 ++ holds "without herdr: nothing of herdr-resume" (!(resume noHerdr) && !(unit noHerdr "services" "herdr-resume-agents") && noSessionMap noHerdr)
