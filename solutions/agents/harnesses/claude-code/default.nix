@@ -106,7 +106,7 @@ in
           source = pkgs.writeShellScript "slack-mcp" ''exec ${config.dotfiles.withCredentials slackTokens} ${pkgs.runtimeShell} ${./slack-mcp} "$@"'';
           executable = true;
         };
-      };
+      } // lib.mapAttrs' (name: source: lib.nameValuePair ".claude/skills/${name}" { inherit source; }) (machine.private.claudeSkills or { });
 
       home.activation.claudeCode = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         if [[ ! -v DRY_RUN ]]; then

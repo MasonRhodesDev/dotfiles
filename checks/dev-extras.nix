@@ -57,6 +57,8 @@ lib.concatMap (id: holds "the headless stub enables ${id}, so its gates are chec
 ++ holds "headless: the cargo shim, the sweep and its timer" (offload host)
 ++ holds "headless: the build guard hook, its script, and the adopted overlay hook" (guard host)
 ++ holds "headless: herdr's memory cap from the machine entry" (memoryCap host == "[Service]\nMemoryMax=4G\n")
+++ holds "headless: the personal skill from the machine entry" (has host ".claude/skills/example")
+++ holds "without claude-code: no personal skill" (!(has noClaude ".claude/skills/example"))
 ++ holds "without claude-code: no session map and no build guard" (noSessionMap noClaude && noGuard noClaude)
 ++ holds "without claude-code: herdr-resume and the cargo shim stay" (resume noClaude && offload noClaude)
 ++ holds "without herdr: nothing of herdr-resume" (!(resume noHerdr) && !(unit noHerdr "services" "herdr-resume-agents") && noSessionMap noHerdr)

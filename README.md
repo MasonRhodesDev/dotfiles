@@ -217,6 +217,14 @@ private.remoteScreen = {
 
 `reframe` is in the AUR and in no repository of the distro, so install it before the switch. The first switch makes a random password and later ones keep it. To read it, run `sudo grep '^password=' /etc/reframe/remote-screen.conf`. To get a new one, delete that file and run `sudo systemctl restart reframe-server@remote-screen.service`. The server writes its config again each time it starts, and it does not start when that fails. VNC does not encrypt the picture or the keys, so use an interface that does, such as a tailnet.
 
+## Personal skills for Claude Code
+
+`private.claudeSkills.<name>` in a machine's entry names a skill folder in the private repository. A machine with Claude Code gets it as `~/.claude/skills/<name>`, read-only.
+
+```nix
+private.claudeSkills.example = ../skills/example;
+```
+
 ## Agents without the session secrets
 
 By default every bash loads the session env, and so do the agents that start from one. `private.agentsNameSecrets = true` in a machine's entry keeps it from them:
