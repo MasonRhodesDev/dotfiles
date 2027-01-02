@@ -173,6 +173,16 @@ fromSolutions // machineChecks // {
 
   disk-health = import ./disk-health.nix { inherit lib pkgs stub; };
 
+  nixos-secrets-server-web = import ./nixos-secrets-server.nix { inherit inputs pkgs; part = "web"; };
+
+  nixos-secrets-server-shell = import ./nixos-secrets-server.nix { inherit inputs pkgs; part = "shell"; };
+
+  nixos-secrets-server-phone = import ./nixos-secrets-server.nix { inherit inputs pkgs; part = "phone"; };
+
+  nixos-secrets-server-settings = decided "nixos-secrets-server-settings" (import ./nixos-secrets-server-settings.nix { inherit dot lib; });
+
+  nixos-secrets-server-disk = import ./nixos-secrets-server-disk.nix { inherit inputs pkgs; };
+
   nixos-tailscale = decided "nixos-tailscale" (import ./nixos-tailscale.nix { inherit dot lib; });
 
   home-guards = decided "home-guards" (import ./home-guards.nix { inherit dot evalHome; });

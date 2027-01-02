@@ -25,6 +25,7 @@ let
 
     "an email address" = { line = "mail quentin@${z}corp.io today"; };
     "an email address with the owner's name" = { line = "${owner}@${z}gmail.com"; };
+    "a mailbox at openssh.com" = { line = "quentin@${z}openssh.com"; };
     "a mailbox at github.com" = { line = "quentin@${z}github.com"; };
     "a mailbox that ends in git, at github.com" = { line = "xgit@${z}github.com:org/repo"; };
     "git at a host that starts with github.com" = { line = "git@${z}github.com.evil.io:org/repo"; };
@@ -58,6 +59,7 @@ let
     terms);
 
   clean = {
+    "the SSH key types of a hardware key" = { line = "sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com"; };
     "the placeholder homes" = { line = "/home/${z}USER/x /home/${z}alex/.config /Users/${z}fixture /home/${z}linuxbrew/.linuxbrew /home/${z}runner/run.sh"; };
     "a placeholder home that ends a sentence" = { line = "The stub user lives in /home/${z}alex."; };
     "this flake's own modules/home directory" = { line = "see modules/home/${z}guard.nix"; };

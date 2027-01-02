@@ -17,6 +17,8 @@ GROUPS = {
         "bitwarden-consumers", "credential-chain", "credential-delivery", "infisical-consumers",
         "leak-scan", "no-secrets", "no-secrets-bitwarden", "secrets-audit", "session-secrets",
     },
+    "secrets-server": {"nixos-secrets-server-disk", "nixos-secrets-server-settings", "nixos-secrets-server-web"},
+    "secrets-server-login": {"nixos-secrets-server-phone", "nixos-secrets-server-shell"},
     "system": {
         "build-trust", "dot-switch", "github-runners", "nixos-android-emulator", "nixos-build-trust",
         "nixos-docker-isolation", "root-apply", "root-reloads", "services",
